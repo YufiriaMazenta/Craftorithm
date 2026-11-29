@@ -1,7 +1,6 @@
 package pers.yufiria.craftorithm.database.dao;
 
 import crypticlib.CrypticLib;
-import crypticlib.CrypticLibBukkit;
 import crypticlib.CrypticLibPlugin;
 import crypticlib.database.connection.ConnectionSource;
 import crypticlib.database.dao.Dao;
@@ -195,8 +194,6 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
         switch (lifecyclePhase) {
             case RELOAD -> {
                 if (PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
-                    //新一轮恢复重新开始, 上一轮标记过的玩家可能还没从数据库读回内容
-                    restoredPlayers.clear();
                     initTable();
                     startPeriodicSaveTask();
                 }
@@ -254,36 +251,6 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
      */
     public @Nullable Set<String> loadDiscoveredRecipes(UUID playerUuid) {
         return loadRecipeKeys(playerUuid);
-    }
-
-    /**
-     * 从数据库读取所有在线玩家的已解锁配方并解锁
-     */
-    public void loadOnlinePlayersDiscoveredRecipes() {
-        if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
-        Set<NamespacedKey> serverRecipeKeys = RecipeManager.INSTANCE.serverRecipeKeys();
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            UUID playerUuid = player.getUniqueId();
-            Set<String> dbRecipes = loadRecipeKeys(playerUuid);
-            if (dbRecipes == null) {
-                //查询失败时不能标记已恢复, 否则后续保存会按不完整快照删除记录
-                continue;
-            }
-            markRestored(playerUuid);
-            if (dbRecipes.isEmpty()) {
-                continue;
-            }
-            List<NamespacedKey> keys = dbRecipes.stream()
-                .map(NamespacedKey::fromString)
-                .filter(Objects::nonNull)
-                .filter(serverRecipeKeys::contains)
-                .toList();
-            if (keys.isEmpty()) {
-                continue;
-            }
-            CrypticLibBukkit.scheduler().entity(player).submit(() -> player.discoverRecipes(keys));
-        }
-        CrypticLib.info("Loaded discovered recipes for online players");
     }
 
     private Set<String> toKeySet(List<DiscoveredRecipe> recipes) {

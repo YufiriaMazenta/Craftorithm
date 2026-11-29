@@ -24,7 +24,6 @@ import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.config.DisabledRecipesConfig;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.config.PluginConfigs;
-import pers.yufiria.craftorithm.database.dao.DiscoveredRecipeDao;
 import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 import pers.yufiria.craftorithm.recipe.exception.RecipeLoadException;
 import pers.yufiria.craftorithm.recipe.parser.RecipeParser;
@@ -83,8 +82,6 @@ public enum RecipeManager implements LifecycleTask {
                     try {
                         //配方加载完毕后同步给玩家
                         RecipeSyncManager.INSTANCE.onRecipesChanged();
-                        //从数据库恢复玩家已解锁配方（异步，避免阻塞主线程）
-                        CrypticLibBukkit.scheduler().async().submit(DiscoveredRecipeDao.INSTANCE::loadOnlinePlayersDiscoveredRecipes);
                     } catch (Throwable throwable) {
                         CrypticLib.error("Unexpected error while finishing recipe reload", throwable);
                     } finally {
