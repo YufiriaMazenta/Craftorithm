@@ -32,6 +32,19 @@ public enum TriggerCooldown {
         cooldownMap.put(buildKey(trigger, playerUniqueId), System.currentTimeMillis() + trigger.cooldownMillis());
     }
 
+    public boolean tryAcquire(Trigger trigger, UUID playerUniqueId) {
+        if (trigger.cooldownMillis() <= 0) return true;
+        CooldownKey key = buildKey(trigger, playerUniqueId);
+        long now = System.currentTimeMillis();
+        long until = now + trigger.cooldownMillis();
+        Long previous = cooldownMap.putIfAbsent(key, until);
+        while (previous != null && previous <= now) {
+            if (cooldownMap.replace(key, previous, until)) return true;
+            previous = cooldownMap.putIfAbsent(key, until);
+        }
+        return previous == null;
+    }
+
     /**
      * 清理过期的冷却记录
      */

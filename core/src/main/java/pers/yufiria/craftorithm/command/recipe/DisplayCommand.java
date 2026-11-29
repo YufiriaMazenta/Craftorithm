@@ -6,6 +6,7 @@ import crypticlib.command.CommandInfo;
 import crypticlib.perm.PermInfo;
 import crypticlib.ui.menu.Menu;
 import org.bukkit.Bukkit;
+import crypticlib.CrypticLibBukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Recipe;
@@ -67,11 +68,14 @@ public final class DisplayCommand extends AbstractSubcommand {
         }
         RecipeType recipeType = RecipeTypeRegistry.INSTANCE.typeOf(recipe);
         Optional<BiFunction<Player, Recipe, Menu>> displayFactoryOpt = RecipeDisplayManager.INSTANCE.getRecipeDisplayFactory(recipeType);
-        displayFactoryOpt.ifPresentOrElse(displayFactory -> {
+        Runnable open = () -> displayFactoryOpt.ifPresentOrElse(displayFactory -> {
             displayFactory.apply(target, recipe);
-        }, () -> {
-            LangUtils.sendLang(target, Languages.COMMAND_DISPLAY_UNSUPPORTED_RECIPE_TYPE);
-        });
+        }, () -> LangUtils.sendLang(target, Languages.COMMAND_DISPLAY_UNSUPPORTED_RECIPE_TYPE));
+        if (CrypticLibBukkit.isFolia()) {
+            CrypticLibBukkit.scheduler().entity(target).submit(open);
+        } else {
+            open.run();
+        }
     }
 
 

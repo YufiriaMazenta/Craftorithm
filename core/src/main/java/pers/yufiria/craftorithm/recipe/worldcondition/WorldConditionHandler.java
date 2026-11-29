@@ -49,6 +49,10 @@ public enum WorldConditionHandler implements Listener, LifecycleTask {
         recipeWorldRules.clear();
     }
 
+    public void removeRecipe(NamespacedKey key) {
+        recipeWorldRules.remove(key);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onRecipeLoad(RecipeRegisterEvent event) {
         if (event.isCancelled()) {

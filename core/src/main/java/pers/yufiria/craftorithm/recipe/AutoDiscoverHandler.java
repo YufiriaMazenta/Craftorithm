@@ -39,6 +39,10 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
     //注册在区域线程/异步线程都可能发生, 进服读取则在自己的区域线程, 因此用并发集合
     private final Set<NamespacedKey> autoUnlockRecipes = ConcurrentHashMap.newKeySet();
 
+    public void removeRecipe(NamespacedKey key) {
+        autoUnlockRecipes.remove(key);
+    }
+
     @EventHandler
     public void onRecipeLoad(RecipeRegisterEvent event) {
         if (!event.recipeConfig().getBoolean(CONFIG_KEY, false)) {

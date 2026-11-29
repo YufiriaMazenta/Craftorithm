@@ -81,7 +81,7 @@ public class IngredientUtils {
     }
 
     /**
-     * 回溯匹配
+     * 二分图匹配
      * 用于无序配方判断材料是否足够
      *
      * @param items
@@ -93,30 +93,27 @@ public class IngredientUtils {
         List<ItemStack> items,
         List<RecipeChoice> choices
     ) {
-        // 使用一个 boolean 数组标记成分是否已被使用
-        boolean[] used = new boolean[choices.size()];
-        return backtrack(items, choices, used, 0);
+        if (items.size() > choices.size()) return false;
+        boolean[][] matches = new boolean[items.size()][choices.size()];
+        int[] assignedItem = new int[choices.size()];
+        Arrays.fill(assignedItem, -1);
+        for (int item = 0; item < items.size(); item++) {
+            for (int choice = 0; choice < choices.size(); choice++) {
+                matches[item][choice] = choices.get(choice).test(items.get(item));
+            }
+            if (!assignChoice(item, matches, assignedItem, new boolean[choices.size()])) return false;
+        }
+        return true;
     }
 
-    private static boolean backtrack(
-        List<ItemStack> items,
-        List<RecipeChoice> choices,
-        boolean[] used,
-        int itemIndex
-    ) {
-        // 所有物品都已匹配成功
-        if (itemIndex == items.size()) {
-            return true;
-        }
-        ItemStack currentItem = items.get(itemIndex);
-        // 尝试将当前物品匹配到任意一个未使用的成分
-        for (int i = 0; i < choices.size(); i++) {
-            if (!used[i] && choices.get(i).test(currentItem)) {
-                used[i] = true;
-                if (backtrack(items, choices, used, itemIndex + 1)) {
-                    return true;
-                }
-                used[i] = false; // 回溯
+    // Reassign earlier items along an augmenting path so overlapping choices remain interchangeable.
+    private static boolean assignChoice(int item, boolean[][] matches, int[] assignedItem, boolean[] visited) {
+        for (int choice = 0; choice < assignedItem.length; choice++) {
+            if (visited[choice] || !matches[item][choice]) continue;
+            visited[choice] = true;
+            if (assignedItem[choice] < 0 || assignChoice(assignedItem[choice], matches, assignedItem, visited)) {
+                assignedItem[choice] = item;
+                return true;
             }
         }
         return false;

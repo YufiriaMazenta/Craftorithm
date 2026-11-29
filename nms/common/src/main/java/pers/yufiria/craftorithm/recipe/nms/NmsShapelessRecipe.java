@@ -37,10 +37,10 @@ public interface NmsShapelessRecipe<NmsInput> extends NmsCraftingRecipe<NmsInput
                 inputItems.add(inputItem);
             }
         }
-        if (!ItemManager.INSTANCE.canCraft(inputItems, recipeKey())) {
+        if (inputItems.size() != ingredients.size()) {
             return false;
         }
-        if (inputItems.size() != ingredients.size()) {
+        if (!ItemManager.INSTANCE.canCraft(inputItems, recipeKey())) {
             return false;
         }
         if (inputItems.size() == 1) {

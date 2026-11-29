@@ -96,6 +96,10 @@ public class BStats {
         metricsBase.addCustomChart(chart);
     }
 
+    public void close() {
+        metricsBase.close();
+    }
+
     private void appendPlatformData(JsonObjectBuilder builder) {
         builder.appendField("playerAmount", getPlayerAmount());
         builder.appendField("onlineMode", Bukkit.getOnlineMode() ? 1 : 0);
@@ -134,7 +138,7 @@ public class BStats {
          */
         public static final String METRICS_VERSION = "3.0.0";
 
-        private static final ScheduledExecutorService scheduler =
+        private final ScheduledExecutorService scheduler =
             Executors.newScheduledThreadPool(1, task -> new Thread(task, "bStats-Metrics"));
 
         private static final String REPORT_URL = "https://bStats.org/api/v2/data/%s";
@@ -231,7 +235,7 @@ public class BStats {
                 () -> {
                     if (!enabled || !checkServiceEnabledSupplier.get()) {
                         // Submitting data or service is disabled
-                        scheduler.shutdown();
+                        close();
                         return;
                     }
                     if (submitTaskConsumer != null) {
@@ -254,7 +258,12 @@ public class BStats {
                 submitTask, initialDelay + secondDelay, 1000 * 60 * 30, TimeUnit.MILLISECONDS);
         }
 
-        private void submitData() {
+        private synchronized void close() {
+            scheduler.shutdownNow();
+        }
+
+        private synchronized void submitData() {
+            if (scheduler.isShutdown()) return;
             final JsonObjectBuilder baseJsonBuilder = new JsonObjectBuilder();
             appendPlatformDataConsumer.accept(baseJsonBuilder);
             final JsonObjectBuilder serviceJsonBuilder = new JsonObjectBuilder();
@@ -292,6 +301,8 @@ public class BStats {
             HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
             // Compress the data to save bandwidth
             byte[] compressedData = compress(data.toString());
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
             connection.setRequestMethod("POST");
             connection.addRequestProperty("Accept", "application/json");
             connection.addRequestProperty("Connection", "close");

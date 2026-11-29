@@ -65,20 +65,23 @@ public final class RecipeBookCommand extends AbstractSubcommand {
         }
 
         String typeKey = CommandUtils.parseFlag(args, FLAG_TYPE);
-        if (typeKey != null) {
-            if (typeKey.equalsIgnoreCase("all")) {
-                // type为null时显示所有配方
-                new RecipeListMenu(target, null, SortMode.NAME_ASC).openMenu();
-                return;
+        RecipeType recipeType = typeKey == null || typeKey.equalsIgnoreCase("all")
+            ? null : RecipeManager.INSTANCE.getRecipeTypeByKey(typeKey);
+        if (typeKey != null && !typeKey.equalsIgnoreCase("all") && recipeType == null) {
+            LangUtils.sendLang(invoker, Languages.COMMAND_RECIPEBOOK_TYPE_NOT_FOUND, Map.of("<recipe_type>", typeKey));
+            return;
+        }
+        Runnable open = () -> {
+            if (typeKey == null) {
+                new RecipeBookTypeSelectMenu(target).openMenu();
+            } else {
+                new RecipeListMenu(target, recipeType, SortMode.NAME_ASC).openMenu();
             }
-            RecipeType recipeType = RecipeManager.INSTANCE.getRecipeTypeByKey(typeKey);
-            if (recipeType == null) {
-                LangUtils.sendLang(invoker, Languages.COMMAND_RECIPEBOOK_TYPE_NOT_FOUND, Map.of("<recipe_type>", typeKey));
-                return;
-            }
-            new RecipeListMenu(target, recipeType, SortMode.NAME_ASC).openMenu();
+        };
+        if (crypticlib.CrypticLibBukkit.isFolia()) {
+            crypticlib.CrypticLibBukkit.scheduler().entity(target).submit(open);
         } else {
-            new RecipeBookTypeSelectMenu(target).openMenu();
+            open.run();
         }
     }
 

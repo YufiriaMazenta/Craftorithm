@@ -17,7 +17,6 @@ import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 
@@ -69,22 +68,19 @@ public final class GiveCommand extends CommandNode {
             return;
         }
 
-        HashMap<Integer, ItemStack> failedItems = player.getInventory().addItem(itemStack);
-        if (!failedItems.isEmpty()) {
-            if (!CrypticLibBukkit.isFolia()) {
-                for (ItemStack stack : failedItems.values()) {
-                    player.getWorld().dropItem(player.getLocation(), stack);
-                }
-            } else {
-                Runnable dropTask = () -> {
-                    for (ItemStack stack : failedItems.values()) {
-                        player.getWorld().dropItem(player.getLocation(), stack);
-                    }
-                };
-                CrypticLibBukkit.scheduler().entity(player).onRetired(dropTask).submit(dropTask);
+        Runnable give = () -> {
+            for (ItemStack stack : player.getInventory().addItem(itemStack).values()) {
+                player.getWorld().dropItem(player.getLocation(), stack);
             }
+            LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_SUCCESS);
+        };
+        if (CrypticLibBukkit.isFolia()) {
+            CrypticLibBukkit.scheduler().entity(player)
+                .onRetired(() -> LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_PLAYER_OFFLINE))
+                .submit(give);
+        } else {
+            give.run();
         }
-        LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_SUCCESS);
     }
 
     @Override

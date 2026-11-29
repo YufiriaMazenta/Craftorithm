@@ -20,6 +20,7 @@ import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import pers.yufiria.craftorithm.Craftorithm;
+import pers.yufiria.craftorithm.ReloadManager;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.config.DisabledRecipesConfig;
 import pers.yufiria.craftorithm.config.Languages;
@@ -27,6 +28,9 @@ import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.database.dao.DiscoveredRecipeDao;
 import pers.yufiria.craftorithm.recipe.exception.RecipeLoadException;
 import pers.yufiria.craftorithm.recipe.parser.RecipeParser;
+import pers.yufiria.craftorithm.recipe.remainder.RemainderManager;
+import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
+import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 import pers.yufiria.craftorithm.recipe.register.RecipeRegistrar;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
@@ -67,28 +71,25 @@ public enum RecipeManager implements LifecycleTask {
 
     //配方加载相关
     private void reloadRecipeManager(CompletableFuture<Void> completion) {
+        if (completion.isDone()) return;
         resetRecipes();
-        loadRecipesFromConfig(() -> {
-            //无论中间哪一步抛异常都要走到收尾: 否则重载 future 永不完成, 只能等30秒超时兜底, 期间玩家配方不更新
+        loadRecipesFromConfig(completion, () -> {
+            if (completion.isDone()) return;
             try {
                 loadServerRecipeKeys();
                 reloadDisabledRecipes();
-            } catch (Throwable throwable) {
-                CrypticLib.error("Unexpected error while preparing reloaded recipes", throwable);
-            } finally {
                 CrypticLibBukkit.scheduler().submitLater(() -> {
+                    if (completion.isDone()) return;
                     try {
-                        //配方加载完毕后同步给玩家
                         RecipeSyncManager.INSTANCE.onRecipesChanged();
-                        //从数据库恢复玩家已解锁配方（异步，避免阻塞主线程）
-                        CrypticLibBukkit.scheduler().async().submit(DiscoveredRecipeDao.INSTANCE::loadOnlinePlayersDiscoveredRecipes);
-                    } catch (Throwable throwable) {
-                        CrypticLib.error("Unexpected error while finishing recipe reload", throwable);
-                    } finally {
-                        //complete本轮启动时捕获的future而非读字段, 防止旧轮链路超时残留晚到时误触发下一轮已重建的future
+                        DiscoveredRecipeDao.INSTANCE.loadOnlinePlayersDiscoveredRecipes();
                         completion.complete(null);
+                    } catch (Throwable error) {
+                        completion.completeExceptionally(error);
                     }
                 }, 2L);
+            } catch (Throwable error) {
+                completion.completeExceptionally(error);
             }
         });
     }
@@ -139,40 +140,34 @@ public enum RecipeManager implements LifecycleTask {
         });
     }
 
-    private void loadRecipesFromConfig(Runnable callback) {
+    private void loadRecipesFromConfig(CompletableFuture<Void> completion, Runnable callback) {
         CrypticLibBukkit.scheduler().async().submit(() -> {
-            if (!RECIPE_FILE_FOLDER.exists()) {
-                boolean mkdirResult = RECIPE_FILE_FOLDER.mkdir();
-                if (!mkdirResult) {
-                    CrypticLib.error("Cannot create recipes folder: " + RECIPE_FILE_FOLDER.getPath() + ", skip loading recipes");
-                    //提前返回也要执行callback, 且与正常结束一致调度到主线程运行
-                    CrypticLibBukkit.scheduler().submit(callback);
-                    return;
-                }
+            try {
+                java.nio.file.Files.createDirectories(RECIPE_FILE_FOLDER.toPath());
+                long parseStart = System.currentTimeMillis();
+                List<ParsedRecipe> parsedRecipes = IOHelper.allYamlFiles(RECIPE_FILE_FOLDER)
+                    .stream()
+                    .map(file -> {
+                        ReloadManager.INSTANCE.recordRecipeProgress(completion);
+                        BukkitConfigWrapper recipeConfig = new BukkitConfigWrapper(file);
+                        String recipeName = deriveRecipeName(recipeConfig);
+                        try {
+                            return parseRecipeFromConfig(recipeName, recipeConfig);
+                        } catch (Throwable throwable) {
+                            LangUtils.info(Languages.RECIPE_LOAD_EXCEPTION, CollectionsUtils.newStringHashMap("<recipe_name>", recipeName));
+                            CrypticLib.error("Failed to parse recipe " + recipeName, throwable);
+                            return null;
+                        }
+                    })
+                    .filter(Objects::nonNull)
+                    .toList();
+                long parseElapsed = System.currentTimeMillis() - parseStart;
+                CrypticLib.info("Parsed " + parsedRecipes.size() + " recipes in " + parseElapsed + "ms");
+                if (!completion.isDone()) new RecipeRegisterTask(completion, callback, parsedRecipes).start();
+            } catch (Throwable error) {
+                completion.completeExceptionally(error);
+                CrypticLib.error("Unexpected error while loading recipe files", error);
             }
-            long parseStart = System.currentTimeMillis();
-            List<ParsedRecipe> parsedRecipes = IOHelper.allYamlFiles(RECIPE_FILE_FOLDER)
-                .stream()
-                .map(file -> {
-                    BukkitConfigWrapper recipeConfig = new BukkitConfigWrapper(file);
-                    String recipeName = deriveRecipeName(recipeConfig);
-                    try {
-                        return parseRecipeFromConfig(recipeName, recipeConfig);
-                    } catch (Throwable throwable) {
-                        LangUtils.info(Languages.RECIPE_LOAD_EXCEPTION, CollectionsUtils.newStringHashMap("<recipe_name>", recipeName));
-                        CrypticLib.error("Failed to parse recipe " + recipeName, throwable);
-                        return null;
-                    }
-                })
-                .filter(Objects::nonNull)
-                .toList();
-            long parseElapsed = System.currentTimeMillis() - parseStart;
-            CrypticLib.info("Parsed " + parsedRecipes.size() + " recipes in " + parseElapsed + "ms");
-            new RecipeRegisterTask(
-                RECIPE_FILE_FOLDER,
-                callback,
-                parsedRecipes
-            ).start();
         });
     }
 
@@ -455,6 +450,11 @@ public enum RecipeManager implements LifecycleTask {
         NamespacedKey recipeKey = new NamespacedKey(Craftorithm.instance(), recipeId);
         boolean result = unregisterRecipe(recipeKey, sync2Client);
         if (result) {
+            ResultProcessorManager.INSTANCE.removeRecipeProcessors(recipeKey);
+            WorldConditionHandler.INSTANCE.removeRecipe(recipeKey);
+            RemainderManager.INSTANCE.removeRecipe(recipeKey);
+            FakeResultDataHandler.INSTANCE.removeRecipe(recipeKey);
+            AutoDiscoverHandler.INSTANCE.removeRecipe(recipeKey);
             ParsedRecipe removed = craftorithmRecipes.remove(recipeKey);
             serverRecipeKeys.remove(recipeKey);
             if (removed != null) {
@@ -576,9 +576,15 @@ public enum RecipeManager implements LifecycleTask {
                 RecipeTypeRegistry.INSTANCE.registerDefaults();
             }
             case RELOAD -> {
-                CompletableFuture<Void> completion = new CompletableFuture<>();
+                CompletableFuture<Void> completion = ReloadManager.INSTANCE.ensureRecipeCompletion();
                 reloadCompletion = completion;
-                CrypticLibBukkit.scheduler().submit(() -> reloadRecipeManager(completion));
+                CrypticLibBukkit.scheduler().submit(() -> {
+                    try {
+                        reloadRecipeManager(completion);
+                    } catch (Throwable error) {
+                        completion.completeExceptionally(error);
+                    }
+                });
             }
             case DISABLE -> {
                 //顺序不能颠倒: 还原禁用配方时依赖类型表, 必须先重置配方再清空类型目录
@@ -598,11 +604,11 @@ public enum RecipeManager implements LifecycleTask {
         //收尾是否已执行: end() 既可能在 try 内调用, 也可能在 catch 里再次调用
         boolean ended = false;
 
-        RecipeRegisterTask(File folder, Runnable doneActions, List<ParsedRecipe> parsedRecipes) {
+        private final CompletableFuture<Void> completion;
+
+        RecipeRegisterTask(CompletableFuture<Void> completion, Runnable doneActions, List<ParsedRecipe> parsedRecipes) {
             this.callback = doneActions;
-            if (!folder.isDirectory()) {
-                throw new IllegalArgumentException(folder.getAbsolutePath() + " is not a directory");
-            }
+            this.completion = completion;
             this.parsedRecipes = parsedRecipes;
         }
 
@@ -629,6 +635,10 @@ public enum RecipeManager implements LifecycleTask {
 
         @Override
         public void run() {
+            if (completion.isDone()) {
+                cancel();
+                return;
+            }
             if (isCancelled()) {
                 return;
             }
@@ -644,15 +654,18 @@ public enum RecipeManager implements LifecycleTask {
                     registerRecipes(batch);
                 }
             } catch (Throwable t) {
+                completion.completeExceptionally(t);
                 CrypticLib.error("Unexpected error during recipe loading, aborting...", t);
                 end();
             }
         }
 
         void registerRecipes(List<ParsedRecipe> batch) {
+            ReloadManager.INSTANCE.recordRecipeProgress(completion);
             long startTime = System.currentTimeMillis();
             int recipeNum = 0;
             for (ParsedRecipe parsed : batch) {
+                if (completion.isDone()) return;
                 try {
                     boolean result = registerParsedRecipe(parsed, RecipeRegisterEvent.Reason.RELOAD, false);
                     if (result) {

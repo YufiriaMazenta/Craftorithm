@@ -16,6 +16,7 @@ import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
 import org.bukkit.plugin.EventExecutor;
+import org.bukkit.entity.Player;
 import pers.yufiria.craftorithm.Craftorithm;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.recipe.RecipeTypeRegistry;
@@ -368,7 +369,10 @@ public enum EventTriggerTypes {
                 Runnable eventCaller = () -> TriggerManager.INSTANCE.fire(type, ctx);
                 //事件可能在异步线程触发, 调度回主线程执行触发器
                 if (!ctx.invokerId().equals(Invoker.CONSOLE_UUID)) {
-                    CrypticLibBukkit.scheduler().entity(Bukkit.getPlayer(ctx.invokerId())).submit(eventCaller);
+                    Player player = Bukkit.getPlayer(ctx.invokerId());
+                    if (player != null) {
+                        CrypticLibBukkit.scheduler().entity(player).submit(eventCaller);
+                    }
                 } else {
                     CrypticLibBukkit.scheduler().submit(eventCaller);
                 }

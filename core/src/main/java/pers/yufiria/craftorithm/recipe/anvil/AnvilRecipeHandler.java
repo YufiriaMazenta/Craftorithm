@@ -22,8 +22,7 @@ import pers.yufiria.craftorithm.api.event.CraftorithmPrepareAnvilEvent;
 import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
-import pers.yufiria.craftorithm.item.exception.ItemNotFoundException;
-import pers.yufiria.craftorithm.recipe.ingredient.ItemIdStackRecipeChoice;
+import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
@@ -37,7 +36,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 @EventListener
 public enum AnvilRecipeHandler implements Listener {
@@ -49,16 +47,10 @@ public enum AnvilRecipeHandler implements Listener {
     public boolean registerAnvilRecipe(final AnvilRecipe anvilRecipe) {
         if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
             throw new UnsupportedOperationException("AnvilRecipe is not enabled");
-        if (anvilRecipes.containsKey(anvilRecipe.getKey())) {
-            return false;
-        }
-        anvilRecipes.put(anvilRecipe.getKey(), anvilRecipe);
-        return true;
+        return anvilRecipes.putIfAbsent(anvilRecipe.getKey(), anvilRecipe) == null;
     }
 
     public boolean unregisterAnvilRecipe(final NamespacedKey recipeKey) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
-            throw new UnsupportedOperationException("AnvilRecipe is not enabled");
         return anvilRecipes.remove(recipeKey) != null;
     }
 
@@ -75,24 +67,13 @@ public enum AnvilRecipeHandler implements Listener {
         if (ItemHelper.isAir(base) || ItemHelper.isAir(addition)) {
             return null;
         }
-        for (Map.Entry<NamespacedKey, AnvilRecipe> anvilRecipeEntry : anvilRecipes.entrySet()) {
-            AnvilRecipe anvilRecipe = anvilRecipeEntry.getValue();
-            //如果不在允许的世界，直接忽略
-            if (!WorldConditionHandler.INSTANCE.canRecipeUse(anvilRecipe.getKey(), world)) {
-                continue;
-            }
-
-            // 检查物品能否用于该配方的合成
-            if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{base, addition}, anvilRecipe.getKey())) {
-                continue;
-            }
-
-            ItemIdStackRecipeChoice recipeBaseId = anvilRecipe.base();
-            ItemIdStackRecipeChoice recipeAdditionId = anvilRecipe.addition();
-            if (!recipeBaseId.test(base))
-                continue;
-            if (!recipeAdditionId.test(addition))
-                continue;
+        ItemStack[] inputs = {base, addition};
+        for (AnvilRecipe anvilRecipe : anvilRecipes.values()) {
+            if (anvilRecipe.base().getUseAmount() > base.getAmount()
+                || anvilRecipe.addition().getUseAmount() > addition.getAmount()) continue;
+            if (!WorldConditionHandler.INSTANCE.canRecipeUse(anvilRecipe.getKey(), world)) continue;
+            if (!anvilRecipe.base().test(base) || !anvilRecipe.addition().test(addition)) continue;
+            if (!ItemManager.INSTANCE.canCraft(inputs, anvilRecipe.getKey())) continue;
             return anvilRecipe;
         }
         return null;
@@ -104,16 +85,17 @@ public enum AnvilRecipeHandler implements Listener {
         if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
             return;
 
+        Optional<Player> playerOpt = EventUtils.getViewer(event);
+        if (playerOpt.isEmpty()) return;
+        Player player = playerOpt.get();
+        FakeResultDataHandler preview = FakeResultDataHandler.INSTANCE;
+        if (preview.supportFakeResult()) {
+            preview.updateAnvilPreview(player.getUniqueId(), null);
+        }
         ItemStack base = event.getInventory().getItem(0);
         ItemStack addition = event.getInventory().getItem(1);
-        if (ItemHelper.isAir(base) || ItemHelper.isAir(addition))
-            return;
+        if (ItemHelper.isAir(base) || ItemHelper.isAir(addition)) return;
 
-        Optional<Player> playerOpt = EventUtils.getViewer(event);
-        if (playerOpt.isEmpty()) {
-            return;
-        }
-        Player player = playerOpt.get();
         AnvilRecipe anvilRecipe = AnvilRecipeHandler.INSTANCE.matchAnvilRecipe(base, addition, player.getWorld());
         if (anvilRecipe == null) {
             // 检查物品能否用于该配方的合成，这个地方其实主要是拦截其他插件和原版的逻辑，拦截本插件的逻辑在matchAnvilRecipe里
@@ -129,27 +111,30 @@ public enum AnvilRecipeHandler implements Listener {
             return;
         }
 
-        AtomicReference<ItemStack> result = new AtomicReference<>(anvilRecipe.getResult());
+        ItemStack result = anvilRecipe.getResult();
 
         //刷新结果
-        ItemManager.INSTANCE.refreshItem(result.get(), player);
+        ItemManager.INSTANCE.refreshItem(result, player);
 
         //处理结果处理器
         Optional<ResultProcessors> recipeProcessors = ResultProcessorManager.INSTANCE.getRecipeProcessors(anvilRecipe.getKey());
         recipeProcessors.ifPresent(
             rules -> {
-                rules.processItem(base, result.get(), player);
+                rules.processItem(base, result, player);
             }
         );
 
-        event.setResult(result.get());
+        if (preview.supportFakeResult() && !ItemHelper.isAir(result)) {
+            preview.updateAnvilPreview(player.getUniqueId(), anvilRecipe.getKey());
+        }
+        event.setResult(result);
         if (MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_21)) {
             AnvilView view = event.getView();
             view.setRepairCost(anvilRecipe.costLevel());
-            view.setItem(2, result.get());
+            view.setItem(2, result);
         } else {
             InventoryView view = ((InventoryEvent) event).getView();
-            view.setItem(2, result.get());
+            view.setItem(2, result);
             view.setProperty(InventoryView.Property.REPAIR_COST, anvilRecipe.costLevel());
         }
         player.updateInventory();
@@ -167,13 +152,13 @@ public enum AnvilRecipeHandler implements Listener {
         ItemStack base = anvilInventory.getItem(0);
         ItemStack addition = anvilInventory.getItem(1);
 
-        AtomicReference<ItemStack> result = new AtomicReference<>(anvilInventory.getItem(2));
-        if (ItemHelper.isAir(base) || ItemHelper.isAir(addition) || ItemHelper.isAir(result.get()))
+        ItemStack result = anvilInventory.getItem(2);
+        if (ItemHelper.isAir(base) || ItemHelper.isAir(addition) || ItemHelper.isAir(result))
             return;
 
         if (!(event.getClickedInventory() instanceof AnvilInventory)) {
             //如果点击的不是铁砧的页面，那么需要拦截双击收集所有物品这个操作
-            if (result.get().isSimilar(event.getCurrentItem())) {
+            if (result.isSimilar(event.getCurrentItem())) {
                 if (event.getAction().equals(InventoryAction.PICKUP_ALL) || event.getAction().equals(InventoryAction.COLLECT_TO_CURSOR)) {
                     event.setCancelled(true);
                 }
@@ -204,7 +189,7 @@ public enum AnvilRecipeHandler implements Listener {
         int needBaseNum = anvilRecipe.base().getUseAmount(), needAdditionNum = anvilRecipe.addition().getUseAmount();
         int costLevel = anvilRecipe.costLevel();
         int canCraftNum = Math.min(baseNum / needBaseNum, additionNum / needAdditionNum);
-        canCraftNum = Math.min(result.get().getMaxStackSize(), canCraftNum);
+        canCraftNum = Math.min(result.getMaxStackSize(), canCraftNum);
 
         event.setResult(Event.Result.DENY);
         //判断是否合成成功,用于触发事件等操作
@@ -220,16 +205,16 @@ public enum AnvilRecipeHandler implements Listener {
                 if (ItemHelper.isAir(cursor)) {
                     base.setAmount(baseNum - needBaseNum);
                     addition.setAmount(additionNum - needAdditionNum);
-                    event.setCursor(result.get());
+                    event.setCursor(result);
                     if (PlayerUtils.isSurvivalOrAdventure(player)) {
                         player.setLevel(player.getLevel() - costLevel);
                     }
                 } else {
-                    if (!result.get().isSimilar(cursor)) {
+                    if (!result.isSimilar(cursor)) {
                         break;
                     }
-                    int resultCursor = cursor.getAmount() + result.get().getAmount();
-                    if (resultCursor > result.get().getMaxStackSize())
+                    int resultCursor = cursor.getAmount() + result.getAmount();
+                    if (resultCursor > result.getMaxStackSize())
                         break;
                     base.setAmount(baseNum - needBaseNum);
                     addition.setAmount(additionNum - needAdditionNum);
@@ -250,8 +235,8 @@ public enum AnvilRecipeHandler implements Listener {
                 }
                 base.setAmount(baseNum - costAmount1);
                 addition.setAmount(additionNum - costAmount2);
-                result.get().setAmount(canCraftNum * result.get().getAmount());
-                InventoryHelper.addItemOrDrop(event.getWhoClicked().getInventory(), result.get());
+                result.setAmount(canCraftNum * result.getAmount());
+                InventoryHelper.addItemOrDrop(event.getWhoClicked().getInventory(), result);
                 if (PlayerUtils.isSurvivalOrAdventure(player)) {
                     player.setLevel(player.getLevel() - finalCostLevel);
                 }
@@ -265,7 +250,7 @@ public enum AnvilRecipeHandler implements Listener {
                 if (PlayerUtils.isSurvivalOrAdventure(player)) {
                     player.setLevel(player.getLevel() - costLevel);
                 }
-                player.getWorld().dropItem(event.getWhoClicked().getLocation(), result.get());
+                player.getWorld().dropItem(event.getWhoClicked().getLocation(), result);
                 craftResult = true;
                 break;
             case CONTROL_DROP:
@@ -276,11 +261,11 @@ public enum AnvilRecipeHandler implements Listener {
                     break;
                 base.setAmount(baseNum - costAmount11);
                 addition.setAmount(additionNum - costAmount22);
-                result.get().setAmount(canCraftNum * result.get().getAmount());
+                result.setAmount(canCraftNum * result.getAmount());
                 if (PlayerUtils.isSurvivalOrAdventure(player)) {
                     player.setLevel(player.getLevel() - finalCostLevel2);
                 }
-                player.getWorld().dropItem(event.getWhoClicked().getLocation(), result.get());
+                player.getWorld().dropItem(event.getWhoClicked().getLocation(), result);
                 craftResult = true;
                 break;
             default:

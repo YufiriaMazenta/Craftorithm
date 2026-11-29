@@ -27,12 +27,14 @@ import java.util.Map;
 @LifecycleTaskConfig(
     schedules = {
         @LifecycleSchedule(phase = LifecyclePhase.ACTIVE, priority = 2),
+        @LifecycleSchedule(phase = LifecyclePhase.DISABLE),
         @LifecycleSchedule(phase = LifecyclePhase.RELOAD, priority = Integer.MAX_VALUE, isAsync = true)
     }
 )
 public final class Craftorithm extends BukkitPlugin implements LifecycleTask {
 
     private static Craftorithm INSTANCE;
+    private BStats bStats;
 
     public Craftorithm() {
         INSTANCE = this;
@@ -80,7 +82,7 @@ public final class Craftorithm extends BukkitPlugin implements LifecycleTask {
     private void loadBStat() {
         if (!PluginConfigs.BSTATS.value())
             return;
-        BStats bStats = new BStats(this, 17821);
+        bStats = new BStats(this, 17821);
         bStats.addCustomChart(new BStats.SingleLineChart("recipes", () -> RecipeManager.INSTANCE.craftorithmRecipes().size()));
         bStats.addCustomChart(new BStats.AdvancedPie("recipe_type_count", () -> {
             Map<String, Integer> map = new HashMap<>();
@@ -111,6 +113,12 @@ public final class Craftorithm extends BukkitPlugin implements LifecycleTask {
             }
             //RELOAD异步批收尾: 等待配方完成、清理重载状态、消费重载队列, 统一由重载管理器负责
             case RELOAD -> ReloadManager.INSTANCE.onReloadFinish();
+            case DISABLE -> {
+                if (bStats != null) {
+                    bStats.close();
+                    bStats = null;
+                }
+            }
         }
 
     }

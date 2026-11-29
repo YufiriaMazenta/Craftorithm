@@ -15,6 +15,8 @@ import pers.yufiria.craftorithm.database.loader.MysqlDataSourceLoader;
 import pers.yufiria.craftorithm.database.loader.PostgresqlDataSourceLoader;
 import pers.yufiria.craftorithm.database.loader.SqliteDataSourceLoader;
 
+import pers.yufiria.craftorithm.database.dao.DiscoveredRecipeDao;
+
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,10 +40,11 @@ public enum DataSourceManager implements LifecycleTask {
     }
 
     @Override
-    public void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
+    public synchronized void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
         switch (lifecyclePhase) {
             case RELOAD -> {
                 if (databaseConnection != null) {
+                    DiscoveredRecipeDao.INSTANCE.flushPending();
                     databaseConnection.close();
                 }
                 DaoManager.clearCache();

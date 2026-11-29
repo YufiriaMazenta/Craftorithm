@@ -4,6 +4,13 @@ import crypticlib.CrypticLibBukkit;
 import crypticlib.listener.EventListener;
 import crypticlib.util.ItemHelper;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.persistence.PersistentDataType;
+import crypticlib.CrypticLib;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -29,7 +36,6 @@ import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,7 +51,8 @@ public enum SmeltingListener implements Listener {
      * key 只保存坐标和世界 UUID，不因卸载而强引用 Block/World，也不强制加载区块。
      * 所有访问和失效清理均在服务端主线程进行。
      */
-    private final Map<CookPosition, Map<Integer, CookInput>> blockCookRecipeMap = new HashMap<>();
+    private static final NamespacedKey COOK_SESSIONS = NamespacedKey.fromString("craftorithm:cook_sessions");
+    private final Map<ChunkPosition, Map<CookPosition, Map<Integer, CookInput>>> chunks = new HashMap<>();
     private boolean cleanupScheduled;
 
     @EventHandler
@@ -138,21 +145,24 @@ public enum SmeltingListener implements Listener {
         if (recipe == null || isEmpty(source)) {
             return;
         }
-        blockCookRecipeMap.computeIfAbsent(CookPosition.of(block), ignored -> new HashMap<>())
-            .put(slot, new CookInput(source.clone(), recipe, campfire));
+        chunks.computeIfAbsent(ChunkPosition.of(block), ignored -> new HashMap<>())
+            .computeIfAbsent(CookPosition.of(block), ignored -> new HashMap<>())
+            .put(slot, new CookInput(source.clone(), recipe, null, campfire));
         scheduleCleanup();
     }
 
     private Recipe findRecipe(Block block, ItemStack source, boolean campfireResult) {
         CookPosition position = CookPosition.of(block);
-        Map<Integer, CookInput> inputs = blockCookRecipeMap.get(position);
+        Map<CookPosition, Map<Integer, CookInput>> chunk = chunks.get(ChunkPosition.of(block));
+        if (chunk == null) return null;
+        Map<Integer, CookInput> inputs = chunk.get(position);
         if (inputs == null) {
             return null;
         }
         BlockState state = block.getState();
         removeInvalidInputs(inputs, state);
         if (inputs.isEmpty()) {
-            blockCookRecipeMap.remove(position);
+            chunk.remove(position);
             return null;
         }
         // 槽号顺序与服务端营火的 tick 顺序一致；同材料的多个槽不能只按材料匹配。
@@ -167,35 +177,97 @@ public enum SmeltingListener implements Listener {
             }
             // 完成事件还未消费实际输入，而且可能被取消。保留该槽直到输入真正离开，
             // 这样被取消后再次完成也会校验；绝不删除营火的其他槽或下一份输入。
-            return input.recipe();
+            return input.recipe() != null ? input.recipe() : Bukkit.getRecipe(input.recipeKey());
         }
         return null;
     }
 
     private void scheduleCleanup() {
-        if (cleanupScheduled || blockCookRecipeMap.isEmpty()) {
+        if (cleanupScheduled || chunks.isEmpty()) {
             return;
         }
         cleanupScheduled = true;
         // 这是有效性检查的间隔，不是配方 TTL；停火/熄灭时仍存在的输入不会被删除。
         CrypticLibBukkit.scheduler().submitLater(() -> {
             cleanupScheduled = false;
-            Iterator<Map.Entry<CookPosition, Map<Integer, CookInput>>> iterator = blockCookRecipeMap.entrySet().iterator();
-            while (iterator.hasNext()) {
-                Map.Entry<CookPosition, Map<Integer, CookInput>> entry = iterator.next();
-                CookPosition position = entry.getKey();
+            chunks.entrySet().removeIf(entry -> {
+                ChunkPosition position = entry.getKey();
                 World world = Bukkit.getWorld(position.worldId());
-                if (world == null || !world.isChunkLoaded(position.x() >> 4, position.z() >> 4)) {
-                    // 卸载会保存输入及进度，重新加载可能不会再次触发 Start，必须保留会话。
-                    continue;
-                }
-                removeInvalidInputs(entry.getValue(), world.getBlockAt(position.x(), position.y(), position.z()).getState());
-                if (entry.getValue().isEmpty()) {
-                    iterator.remove();
-                }
-            }
+                if (world == null) return true;
+                if (!world.isChunkLoaded(position.x(), position.z())) return false;
+                entry.getValue().entrySet().removeIf(block -> {
+                    CookPosition pos = block.getKey();
+                    removeInvalidInputs(block.getValue(), world.getBlockAt(pos.x(), pos.y(), pos.z()).getState());
+                    return block.getValue().isEmpty();
+                });
+                return entry.getValue().isEmpty();
+            });
             scheduleCleanup();
         }, 100);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onChunkUnload(ChunkUnloadEvent event) {
+        if (CrypticLibBukkit.isPaper() || chunks.isEmpty()) return;
+        Chunk chunk = event.getChunk();
+        ChunkPosition key = ChunkPosition.of(chunk);
+        var blocks = chunks.get(key);
+        if (blocks == null) return;
+        YamlConfiguration data = new YamlConfiguration();
+        for (var entry : blocks.entrySet()) {
+            CookPosition pos = entry.getKey();
+            for (var slot : entry.getValue().entrySet()) {
+                CookInput input = slot.getValue();
+                String path = pos.x() + "," + pos.y() + "," + pos.z() + "," + slot.getKey();
+                NamespacedKey recipe = input.recipe() instanceof CookingRecipe<?> cooking
+                    ? cooking.getKey() : input.recipeKey();
+                data.set(path + ".recipe", recipe.toString());
+                data.set(path + ".source", input.source());
+                data.set(path + ".campfire", input.campfire());
+            }
+        }
+        chunk.getPersistentDataContainer().set(COOK_SESSIONS, PersistentDataType.STRING, data.saveToString());
+        chunks.remove(key);
+    }
+
+    @EventHandler
+    public void onChunkLoad(ChunkLoadEvent event) {
+        if (CrypticLibBukkit.isPaper()) return;
+        Chunk chunk = event.getChunk();
+        var container = chunk.getPersistentDataContainer();
+        String stored = container.get(COOK_SESSIONS, PersistentDataType.STRING);
+        if (stored == null) return;
+        YamlConfiguration data = new YamlConfiguration();
+        try {
+            data.loadFromString(stored);
+            var blocks = new HashMap<CookPosition, Map<Integer, CookInput>>();
+            for (String path : data.getKeys(false)) {
+                String[] parts = path.split(",");
+                if (parts.length != 4) continue;
+                int x = Integer.parseInt(parts[0]), y = Integer.parseInt(parts[1]), z = Integer.parseInt(parts[2]);
+                int slot = Integer.parseInt(parts[3]);
+                if ((x >> 4) != chunk.getX() || (z >> 4) != chunk.getZ() || slot < 0 || slot > 3) continue;
+                ItemStack source = data.getItemStack(path + ".source");
+                NamespacedKey recipe = NamespacedKey.fromString(data.getString(path + ".recipe", ""));
+                if (recipe == null || isEmpty(source)) continue;
+                CookPosition pos = new CookPosition(chunk.getWorld().getUID(), x, y, z);
+                blocks.computeIfAbsent(pos, ignored -> new HashMap<>())
+                    .put(slot, new CookInput(source, null, recipe, data.getBoolean(path + ".campfire")));
+            }
+            if (!blocks.isEmpty()) {
+                chunks.put(ChunkPosition.of(chunk), blocks);
+                scheduleCleanup();
+            }
+            container.remove(COOK_SESSIONS);
+        } catch (InvalidConfigurationException | IllegalArgumentException error) {
+            CrypticLib.error("Could not restore cooking sessions in " + chunk, error);
+        }
+    }
+
+    private void invalidate(Block block) {
+        if (CrypticLibBukkit.isPaper()) return;
+        var blocks = chunks.get(ChunkPosition.of(block));
+        if (blocks != null) blocks.remove(CookPosition.of(block));
     }
 
     private void removeInvalidInputs(Map<Integer, CookInput> inputs, BlockState state) {
@@ -211,21 +283,31 @@ public enum SmeltingListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void invalidateBrokenBlock(BlockBreakEvent event) {
-        blockCookRecipeMap.remove(CookPosition.of(event.getBlock()));
+        invalidate(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void invalidateBlockExplosion(BlockExplodeEvent event) {
-        event.blockList().forEach(block -> blockCookRecipeMap.remove(CookPosition.of(block)));
+        event.blockList().forEach(this::invalidate);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void invalidateEntityExplosion(EntityExplodeEvent event) {
-        event.blockList().forEach(block -> blockCookRecipeMap.remove(CookPosition.of(block)));
+        event.blockList().forEach(this::invalidate);
     }
 
     private static boolean isEmpty(ItemStack item) {
         return ItemHelper.isAir(item) || item.getAmount() <= 0;
+    }
+
+    private record ChunkPosition(UUID worldId, int x, int z) {
+        static ChunkPosition of(Block block) {
+            return new ChunkPosition(block.getWorld().getUID(), block.getX() >> 4, block.getZ() >> 4);
+        }
+
+        static ChunkPosition of(Chunk chunk) {
+            return new ChunkPosition(chunk.getWorld().getUID(), chunk.getX(), chunk.getZ());
+        }
     }
 
     private record CookPosition(UUID worldId, int x, int y, int z) {
@@ -234,7 +316,7 @@ public enum SmeltingListener implements Listener {
         }
     }
 
-    private record CookInput(ItemStack source, Recipe recipe, boolean campfire) {
+    private record CookInput(ItemStack source, Recipe recipe, NamespacedKey recipeKey, boolean campfire) {
         private boolean matches(ItemStack input) {
             return !isEmpty(input) && source.isSimilar(input);
         }

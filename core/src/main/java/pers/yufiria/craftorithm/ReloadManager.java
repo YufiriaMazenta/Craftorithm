@@ -10,17 +10,14 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.api.event.CraftorithmReloadDoneEvent;
 import pers.yufiria.craftorithm.config.Languages;
-import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.util.LangUtils;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 插件重载管理: 所有重载请求的统一入口, 负责重载队列、代际状态与重载收尾汇合
@@ -29,163 +26,125 @@ public enum ReloadManager {
 
     INSTANCE;
 
-    private volatile @Nullable UUID reloadSenderUuid;
-    private final AtomicBoolean reloading = new AtomicBoolean(false);
-    private volatile CrypticLibRunnable reloadTimeoutCallback = null;
-    //重载队列, 入队与消费均只发生在主线程
-    private final Deque<CommandSender> pendingReloads = new ArrayDeque<>();
-    //代际锁与计数: 每轮重载递增, 供超时回调与收尾任务判定自己是否仍属当前轮
-    private final Object reloadLock = new Object();
-    private volatile long reloadGeneration;
+    private final Deque<UUID> pendingReloads = new ArrayDeque<>();
+    private volatile UUID senderId;
+    private volatile boolean reloading;
+    private volatile long generation;
+    private volatile long lastProgressNanos;
+    private volatile CompletableFuture<Void> recipeCompletion;
 
-    /**
-     * 每轮重载开始时由主类的whenReload回调触发(此时reloadConfig已执行完成):
-     * 锁内递增代际并置位重载状态, 同时挂一个30秒的超时兜底任务
-     * <p>
-     * reloading状态的置位放在此处而非重载入口, 避免reloadConfig抛异常时状态被提前置位且无超时兜底导致永久拦截
-     */
-    void onReloadStart() {
-        long gen;
-        synchronized (reloadLock) {
-            reloadGeneration++;
-            gen = reloadGeneration;
-            reloading.set(true);
+    public synchronized boolean reloadPlugin(CommandSender sender) {
+        UUID id = sender instanceof Player player ? player.getUniqueId() : Invoker.CONSOLE_UUID;
+        pendingReloads.addLast(id);
+        if (reloading) return false;
+        scheduleNext();
+        return true;
+    }
+
+    private synchronized void scheduleNext() {
+        senderId = pendingReloads.pollFirst();
+        reloading = senderId != null;
+        if (!reloading) return;
+        // Publish the completion before dispatching the lifecycle.  This keeps
+        // the RELOAD task safe even when a scheduler invokes it before
+        // Craftorithm.whenReload() has run.
+        recipeCompletion = new CompletableFuture<>();
+        CrypticLibBukkit.scheduler().submit(() -> {
+            try {
+                Craftorithm.instance().reloadPlugin();
+            } catch (Throwable error) {
+                CrypticLib.error("Failed to start Craftorithm reload", error);
+                CompletableFuture<Void> completion = recipeCompletion;
+                if (completion != null) completion.completeExceptionally(error);
+                notifySender(senderId, false);
+                scheduleNext();
+            }
+        });
+    }
+
+    synchronized void onReloadStart() {
+        generation++;
+        reloading = true;
+        if (recipeCompletion == null || recipeCompletion.isDone()) {
+            recipeCompletion = new CompletableFuture<>();
         }
-        if (reloadTimeoutCallback != null) {
-            reloadTimeoutCallback.cancel();
+    }
+
+    public synchronized CompletableFuture<Void> ensureRecipeCompletion() {
+        if (recipeCompletion == null || recipeCompletion.isDone()) {
+            recipeCompletion = new CompletableFuture<>();
         }
-        //通过一个延迟任务，确保就算插件重载报错了也能在30秒的超时时间后正确恢复不在重载的状态
-        reloadTimeoutCallback = new CrypticLibRunnable() {
+        return recipeCompletion;
+    }
+
+    public void recordRecipeProgress(CompletableFuture<Void> round) {
+        if (round == recipeCompletion) lastProgressNanos = System.nanoTime();
+    }
+
+    public long generation() {
+        return generation;
+    }
+
+    // Start the timeout after CrypticLib has dispatched this round's lifecycle tasks.
+    // A slow lifecycle must not overlap a second invocation of the same callbacks.
+    void onReloadFinish() {
+        CompletableFuture<Void> completion = recipeCompletion;
+        UUID sender = senderId;
+        if (completion == null) {
+            CrypticLib.error("Reload lifecycle finished without a completion future");
+            synchronized (this) {
+                reloading = false;
+                scheduleNext();
+            }
+            return;
+        }
+        recordRecipeProgress(completion);
+        CrypticLibRunnable timeout = new CrypticLibRunnable() {
             @Override
             public void run() {
-                //锁内判定代际: 已有新轮启动时不触碰新轮状态, 新轮状态由其自己的收尾负责恢复
-                boolean current;
-                synchronized (reloadLock) {
-                    current = gen == reloadGeneration;
-                    if (current) {
-                        reloading.set(false);
-                        reloadSenderUuid = null;
-                    }
-                }
-                if (current) {
-                    drainPendingReload();
+                if (System.nanoTime() - lastProgressNanos >= TimeUnit.SECONDS.toNanos(30)) {
+                    completion.completeExceptionally(new TimeoutException("No recipe reload progress for 30 seconds"));
                 }
             }
         };
-        reloadTimeoutCallback.submitAsyncLater(600);
-    }
-
-    /**
-     * 每轮重载结束时由主类的RELOAD生命周期分支触发(异步批收尾任务):
-     * 带超时等待配方重载完成, 代际判定后清理本轮状态, 发送成功消息, 最后消费重载队列
-     */
-    void onReloadFinish() {
-        long myGen;
-        synchronized (reloadLock) {
-            myGen = reloadGeneration;
-        }
-        //带超时等待配方重载完成, 防止配方重载链路异常中断导致收尾永久阻塞
-        boolean recipeReloadDone = true;
-        CompletableFuture<Void> reloadCompletion = RecipeManager.INSTANCE.getReloadCompletion();
-        if (reloadCompletion == null) {
-            CrypticLib.warn("Recipe reload completion is null, skip reload success message");
-            recipeReloadDone = false;
-        } else {
-            try {
-                reloadCompletion.get(30, TimeUnit.SECONDS);
-            } catch (TimeoutException e) {
-                recipeReloadDone = false;
-                CrypticLib.error("Timed out waiting for recipe reload completion, skip reload success message");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                recipeReloadDone = false;
-            } catch (ExecutionException e) {
-                recipeReloadDone = false;
-                CrypticLib.error("Recipe reload completion ended exceptionally", e.getCause());
-            }
-        }
-        CommandSender sender = getReloader();
-        //锁内判定代际并执行清理: 已有新轮启动时本轮对状态无处置权, 不触碰新轮的状态与回调
-        boolean owned;
-        synchronized (reloadLock) {
-            owned = myGen == reloadGeneration;
-            if (owned) {
-                //如果正确重载了，取消超时任务
-                if (reloadTimeoutCallback != null) {
-                    reloadTimeoutCallback.cancel();
-                    reloadTimeoutCallback = null;
+        timeout.submitAsyncRepeating(600, 100);
+        completion.whenComplete((unused, error) -> {
+            timeout.cancel();
+            CrypticLibBukkit.scheduler().async().submit(() -> {
+                try {
+                    if (error == null) {
+                        new CraftorithmReloadDoneEvent().call();
+                    } else {
+                        CrypticLib.error("Recipe reload did not complete", error);
+                    }
+                    notifySender(sender, error == null);
+                } finally {
+                    synchronized (this) {
+                        if (recipeCompletion == completion) scheduleNext();
+                    }
                 }
-                reloadSenderUuid = null;
-                reloading.set(false);
-            }
-        }
-        new CraftorithmReloadDoneEvent().call();
-        if (recipeReloadDone && owned && sender != null) {
-            LangUtils.sendLang(sender, Languages.COMMAND_RELOAD_SUCCESS);
-        }
-        drainPendingReload();
+            });
+        });
     }
 
-    /**
-     * 以指定的重载者发起一次插件重载
-     * 已经处于重载中或存在排队的重载时, 本次请求进入队列, 在当前重载完成后依次执行
-     *
-     * @param reloader 重载发起者
-     * @return true表示立即开始了重载, false表示已进入排队等待
-     */
-    public boolean reloadPlugin(CommandSender reloader) {
-        if (reloading.get() || !pendingReloads.isEmpty()) {
-            pendingReloads.addLast(reloader);
-            return false;
-        }
-        return startReload(reloader);
+    private void notifySender(UUID id, boolean success) {
+        CommandSender sender = resolveSender(id);
+        if (sender == null) return;
+        Runnable message = () -> LangUtils.sendLang(sender,
+            success ? Languages.COMMAND_RELOAD_SUCCESS : Languages.COMMAND_RELOAD_EXCEPTION);
+        if (sender instanceof Player player) CrypticLibBukkit.scheduler().entity(player).submit(message);
+        else message.run();
     }
 
-    private boolean startReload(CommandSender reloader) {
-        reloadSenderUuid = reloader instanceof Player player
-            ? player.getUniqueId()
-            : Invoker.CONSOLE_UUID;
-        try {
-            Craftorithm.instance().reloadPlugin();
-            return true;
-        } catch (Exception e) {
-            CrypticLib.error("Failed to reload Craftorithm", e);
-            LangUtils.sendLang(reloader, Languages.COMMAND_RELOAD_EXCEPTION);
-            return false;
-        }
-    }
-
-    /**
-     * 消费重载队列: 在主线程依次启动排队的重载, 直到无排队任务或某轮成功进入重载状态
-     */
-    private void drainPendingReload() {
-        if (Bukkit.isPrimaryThread()) {
-            drainOnMain();
-        } else {
-            CrypticLibBukkit.scheduler().submit(this::drainOnMain);
-        }
-    }
-
-    private void drainOnMain() {
-        while (!reloading.get()) {
-            CommandSender next = pendingReloads.pollFirst();
-            if (next == null) {
-                return;
-            }
-            startReload(next);
-        }
+    private @Nullable CommandSender resolveSender(UUID id) {
+        return id == null || Invoker.CONSOLE_UUID.equals(id) ? Bukkit.getConsoleSender() : Bukkit.getPlayer(id);
     }
 
     public @Nullable CommandSender getReloader() {
-        UUID uuid = reloadSenderUuid;
-        if (uuid == null || uuid.equals(Invoker.CONSOLE_UUID)) {
-            return Bukkit.getConsoleSender();
-        }
-        return Bukkit.getPlayer(uuid);
+        return resolveSender(senderId);
     }
 
     public boolean isReloading() {
-        return reloading.get();
+        return reloading;
     }
-
 }
