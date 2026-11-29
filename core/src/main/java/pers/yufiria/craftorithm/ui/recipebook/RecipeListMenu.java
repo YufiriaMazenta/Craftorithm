@@ -33,6 +33,7 @@ public class RecipeListMenu extends Menu implements Multipage {
     private final List<NamespacedKey> currentPageRecipes;
     private int recipeSlotIndex;
     private int maxPage;
+    private int pageSize = 1;
 
     public RecipeListMenu(@NotNull Player player, RecipeType recipeType, SortMode sortMode) {
         this(player, recipeType, sortMode, null);
@@ -99,7 +100,7 @@ public class RecipeListMenu extends Menu implements Multipage {
 
     @Override
     public void onLayoutUpdated() {
-        int pageSize = 0;
+        pageSize = 0;
         for (Icon icon : slotMap.values()) {
             if (icon instanceof RecipeDisplayIcon) {
                 pageSize++;
@@ -114,23 +115,10 @@ public class RecipeListMenu extends Menu implements Multipage {
             page = maxPage;
         }
 
-        updateCurrentPageRecipes(pageSize);
+        updateCurrentPageRecipes();
     }
 
     private void updateCurrentPageRecipes() {
-        int pageSize = 0;
-        for (Icon icon : slotMap.values()) {
-            if (icon instanceof RecipeDisplayIcon) {
-                pageSize++;
-            }
-        }
-        if (pageSize == 0) {
-            pageSize = 1;
-        }
-        updateCurrentPageRecipes(pageSize);
-    }
-
-    private void updateCurrentPageRecipes(int pageSize) {
         int startIndex = page * pageSize;
         int endIndex = Math.min(startIndex + pageSize, sortedRecipes.size());
         currentPageRecipes.clear();

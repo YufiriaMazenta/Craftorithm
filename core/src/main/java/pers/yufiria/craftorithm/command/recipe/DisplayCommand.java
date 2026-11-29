@@ -1,5 +1,6 @@
 package pers.yufiria.craftorithm.command.recipe;
 
+import crypticlib.CrypticLibBukkit;
 import crypticlib.Invoker;
 import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
@@ -15,8 +16,8 @@ import pers.yufiria.craftorithm.command.AbstractSubcommand;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.permission.Permissions;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
-import pers.yufiria.craftorithm.recipe.RecipeTypeRegistry;
 import pers.yufiria.craftorithm.recipe.RecipeType;
+import pers.yufiria.craftorithm.recipe.RecipeTypeRegistry;
 import pers.yufiria.craftorithm.ui.display.RecipeDisplayManager;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
@@ -67,11 +68,10 @@ public final class DisplayCommand extends AbstractSubcommand {
         }
         RecipeType recipeType = RecipeTypeRegistry.INSTANCE.typeOf(recipe);
         Optional<BiFunction<Player, Recipe, Menu>> displayFactoryOpt = RecipeDisplayManager.INSTANCE.getRecipeDisplayFactory(recipeType);
-        displayFactoryOpt.ifPresentOrElse(displayFactory -> {
-            displayFactory.apply(target, recipe);
-        }, () -> {
-            LangUtils.sendLang(target, Languages.COMMAND_DISPLAY_UNSUPPORTED_RECIPE_TYPE);
-        });
+        CrypticLibBukkit.scheduler().entity(target).submit(() -> displayFactoryOpt.ifPresentOrElse(displayFactory -> {
+                displayFactory.apply(target, recipe);
+            }, () -> LangUtils.sendLang(target, Languages.COMMAND_DISPLAY_UNSUPPORTED_RECIPE_TYPE))
+        );
     }
 
 

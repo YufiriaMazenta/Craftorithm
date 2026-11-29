@@ -5,11 +5,10 @@ plugins {
 }
 
 repositories {
-    mavenLocal()
+    mavenCentral()
     //CrypticLib
     maven("https://repo2.crypticlib.com/releases/")
     maven("https://repo2.crypticlib.com/snapshots/")
-    mavenCentral()
 }
 
 dependencies {
@@ -85,6 +84,7 @@ subprojects {
         }
     }
     repositories {
+        mavenCentral()
         maven("https://repo.papermc.io/repository/maven-public/")
         //CrypticLib
         maven("https://repo2.crypticlib.com/releases/")

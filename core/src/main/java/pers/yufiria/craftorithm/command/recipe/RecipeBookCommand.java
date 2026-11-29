@@ -1,6 +1,6 @@
 package pers.yufiria.craftorithm.command.recipe;
 
-import java.util.Locale;
+import crypticlib.CrypticLibBukkit;
 import crypticlib.Invoker;
 import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
@@ -21,10 +21,7 @@ import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 public final class RecipeBookCommand extends AbstractSubcommand {
@@ -65,21 +62,19 @@ public final class RecipeBookCommand extends AbstractSubcommand {
         }
 
         String typeKey = CommandUtils.parseFlag(args, FLAG_TYPE);
-        if (typeKey != null) {
-            if (typeKey.equalsIgnoreCase("all")) {
-                // type为null时显示所有配方
-                new RecipeListMenu(target, null, SortMode.NAME_ASC).openMenu();
-                return;
-            }
-            RecipeType recipeType = RecipeManager.INSTANCE.getRecipeTypeByKey(typeKey);
-            if (recipeType == null) {
-                LangUtils.sendLang(invoker, Languages.COMMAND_RECIPEBOOK_TYPE_NOT_FOUND, Map.of("<recipe_type>", typeKey));
-                return;
-            }
-            new RecipeListMenu(target, recipeType, SortMode.NAME_ASC).openMenu();
-        } else {
-            new RecipeBookTypeSelectMenu(target).openMenu();
+        RecipeType recipeType = typeKey == null || typeKey.equalsIgnoreCase("all")
+            ? null : RecipeManager.INSTANCE.getRecipeTypeByKey(typeKey);
+        if (typeKey != null && !typeKey.equalsIgnoreCase("all") && recipeType == null) {
+            LangUtils.sendLang(invoker, Languages.COMMAND_RECIPEBOOK_TYPE_NOT_FOUND, Map.of("<recipe_type>", typeKey));
+            return;
         }
+        CrypticLibBukkit.scheduler().entity(target).submit(() -> {
+            if (typeKey == null) {
+                new RecipeBookTypeSelectMenu(target).openMenu();
+            } else {
+                new RecipeListMenu(target, recipeType, SortMode.NAME_ASC).openMenu();
+            }
+        });
     }
 
 

@@ -62,6 +62,10 @@ public enum RemainderManager implements Listener, LifecycleTask {
         recipeRemainders.clear();
     }
 
+    public void removeRecipe(NamespacedKey key) {
+        recipeRemainders.remove(key);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onRecipeLoad(RecipeRegisterEvent event) {
         if (event.isCancelled()) {

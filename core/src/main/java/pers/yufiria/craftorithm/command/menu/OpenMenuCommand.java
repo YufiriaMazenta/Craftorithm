@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.command.AbstractSubcommand;
+import crypticlib.CrypticLibBukkit;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.permission.Permissions;
 import pers.yufiria.craftorithm.ui.custom.CustomMenuManager;
@@ -64,7 +65,7 @@ public final class OpenMenuCommand extends AbstractSubcommand {
                 return;
             }
         }
-        menuOpener.apply(target);
+        CrypticLibBukkit.scheduler().entity(target).submit(() -> menuOpener.apply(target));
     }
 
 

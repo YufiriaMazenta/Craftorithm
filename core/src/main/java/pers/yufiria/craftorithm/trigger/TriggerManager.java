@@ -207,8 +207,8 @@ public enum TriggerManager implements LifecycleTask {
             if (cooldownManager.isOnCooldown(trigger, context.invokerId())) continue;
             if (!trigger.evaluateConditions(context)) continue;
 
+            if (!cooldownManager.tryAcquire(trigger, context.invokerId())) continue;
             trigger.execute(context);
-            cooldownManager.setCooldown(trigger, context.invokerId());
             fired = true;
         }
         return fired;

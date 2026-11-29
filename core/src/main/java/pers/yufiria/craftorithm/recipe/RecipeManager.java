@@ -25,9 +25,12 @@ import pers.yufiria.craftorithm.config.DisabledRecipesConfig;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.database.dao.DiscoveredRecipeDao;
+import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 import pers.yufiria.craftorithm.recipe.exception.RecipeLoadException;
 import pers.yufiria.craftorithm.recipe.parser.RecipeParser;
+import pers.yufiria.craftorithm.recipe.remainder.RemainderManager;
 import pers.yufiria.craftorithm.recipe.register.RecipeRegistrar;
+import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
 import pers.yufiria.craftorithm.util.CollectionsUtils;
@@ -455,6 +458,11 @@ public enum RecipeManager implements LifecycleTask {
         NamespacedKey recipeKey = new NamespacedKey(Craftorithm.instance(), recipeId);
         boolean result = unregisterRecipe(recipeKey, sync2Client);
         if (result) {
+            ResultProcessorManager.INSTANCE.removeRecipeProcessors(recipeKey);
+            WorldConditionHandler.INSTANCE.removeRecipe(recipeKey);
+            RemainderManager.INSTANCE.removeRecipe(recipeKey);
+            FakeResultDataHandler.INSTANCE.removeRecipe(recipeKey);
+            AutoDiscoverHandler.INSTANCE.removeRecipe(recipeKey);
             ParsedRecipe removed = craftorithmRecipes.remove(recipeKey);
             serverRecipeKeys.remove(recipeKey);
             if (removed != null) {

@@ -35,8 +35,8 @@ dependencies {
     compileOnly("com.crypticlib:bukkit-i18n:${rootProject.findProperty("crypticlibVer")}")
     compileOnly("com.crypticlib:common-script:${rootProject.findProperty("crypticlibVer")}")
     compileOnly("io.papermc.paper:paper-api:${rootProject.findProperty("paperApiVer")}")
-    //AzureFlow
-    compileOnly(fileTree("libs"))
+    //AzureFlow, 托管在 https://repo2.crypticlib.com/releases/
+    compileOnly("io.rokuko.azureflow:AzureFlow:1.0.2.4-rc1-build-41216")
     //CraftEngine
     compileOnly("net.momirealms:craft-engine-core:${rootProject.findProperty("craftEngineVer")}")
     compileOnly("net.momirealms:craft-engine-bukkit:${rootProject.findProperty("craftEngineVer")}")
