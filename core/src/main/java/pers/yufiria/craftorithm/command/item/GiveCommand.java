@@ -68,19 +68,14 @@ public final class GiveCommand extends CommandNode {
             return;
         }
 
-        Runnable give = () -> {
-            for (ItemStack stack : player.getInventory().addItem(itemStack).values()) {
-                player.getWorld().dropItem(player.getLocation(), stack);
-            }
-            LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_SUCCESS);
-        };
-        if (CrypticLibBukkit.isFolia()) {
-            CrypticLibBukkit.scheduler().entity(player)
-                .onRetired(() -> LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_PLAYER_OFFLINE))
-                .submit(give);
-        } else {
-            give.run();
-        }
+        CrypticLibBukkit.scheduler().entity(player)
+            .onRetired(() -> LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_PLAYER_OFFLINE))
+            .submit(() -> {
+                for (ItemStack stack : player.getInventory().addItem(itemStack).values()) {
+                    player.getWorld().dropItem(player.getLocation(), stack);
+                }
+                LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_SUCCESS);
+            });
     }
 
     @Override
