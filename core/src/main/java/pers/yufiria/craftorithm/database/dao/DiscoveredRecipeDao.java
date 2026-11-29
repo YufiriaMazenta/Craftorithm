@@ -166,20 +166,18 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
     }
 
     public void saveAllOnlinePlayersData() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            UUID playerUuid = player.getUniqueId();
-            //玩家状态只能在所属线程读, 落库再交给异步线程
-            CrypticLibBukkit.scheduler().entity(player).submit(() -> {
-                Set<String> localRecipes = localRecipeKeys(player);
-                CrypticLibBukkit.scheduler().async().submit(() -> saveDiscoveredRecipes(playerUuid, localRecipes));
-            });
+        Collection<? extends Player> onlinePlayers = Bukkit.getOnlinePlayers();
+        if (onlinePlayers.isEmpty()) {
+            return;
         }
+        for (Player player : onlinePlayers) {
+            saveDiscoveredRecipes(player.getUniqueId(), localRecipeKeys(player));
+        }
+        CrypticLib.verbose("Saved online players' discovered recipes");
     }
 
     /**
      * 玩家本地已解锁且仍存在于服务端的配方键
-     * <p>
-     * 调用方负责保证在玩家所属线程执行
      */
     private Set<String> localRecipeKeys(Player player) {
         Set<NamespacedKey> serverRecipeKeys = RecipeManager.INSTANCE.serverRecipeKeys();
@@ -206,10 +204,7 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
             case DISABLE -> {
                 if (PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
                     try {
-                        //关闭阶段调度器可能已停止接收任务, 直接在当前线程读并保存
-                        for (Player player : Bukkit.getOnlinePlayers()) {
-                            saveDiscoveredRecipes(player.getUniqueId(), localRecipeKeys(player));
-                        }
+                        saveAllOnlinePlayersData();
                     } catch (Exception e) {
                         CrypticLib.error("Failed to save discovered recipes on disable: " + e.getMessage());
                     }
