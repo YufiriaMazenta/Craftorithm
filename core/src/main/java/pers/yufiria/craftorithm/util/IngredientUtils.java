@@ -106,7 +106,6 @@ public class IngredientUtils {
         return true;
     }
 
-    // Reassign earlier items along an augmenting path so overlapping choices remain interchangeable.
     private static boolean assignChoice(int item, boolean[][] matches, int[] assignedItem, boolean[] visited) {
         for (int choice = 0; choice < assignedItem.length; choice++) {
             if (visited[choice] || !matches[item][choice]) continue;

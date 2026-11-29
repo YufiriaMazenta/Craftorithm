@@ -12,10 +12,6 @@ import pers.yufiria.craftorithm.hook.PluginHook;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.util.LangUtils;
 
-import pers.yufiria.craftorithm.item.ItemProvider;
-
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -40,7 +36,7 @@ public enum ItemPluginHookManager implements LifecycleTask {
                 for (ItemPluginHook itemPluginHook : itemPluginHookMap.values()) {
                     itemPluginHook.unhook();
                 }
-                List<ItemProvider> providers = new ArrayList<>();
+                ItemManager.INSTANCE.resetItemProviders();
                 for (String hookPluginName : PluginConfigs.ITEM_PLUGIN_HOOK_PRIORITY.value()) {
                     ItemPluginHook itemPluginHooker = getItemPluginHook(hookPluginName);
                     if (itemPluginHooker == null) {
@@ -48,11 +44,10 @@ public enum ItemPluginHookManager implements LifecycleTask {
                         continue;
                     }
                     if (itemPluginHooker.hook()) {
-                        providers.add(itemPluginHooker.itemProvider());
+                        ItemManager.INSTANCE.regItemProvider(itemPluginHooker.itemProvider());
                         LangUtils.info(Languages.LOAD_HOOK_PLUGIN_SUCCESS, Map.of("<plugin>", hookPluginName));
                     }
                 }
-                ItemManager.INSTANCE.replaceItemProviders(providers);
             }
             case DISABLE -> {
                 itemPluginHookMap.values().forEach(PluginHook::unhook);

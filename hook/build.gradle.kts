@@ -1,14 +1,4 @@
 repositories {
-    // AzureFlow ships as a standalone jar. Pin the upstream copy used by this hook.
-    exclusiveContent {
-        forRepository {
-            ivy("https://raw.githubusercontent.com/YufiriaMazenta/Craftorithm/6ab813241b2c2fc4bc527800c730343035026706/hook/libs/") {
-                patternLayout { artifact("[artifact]-[revision]-all.[ext]") }
-                metadataSources { artifact() }
-            }
-        }
-        filter { includeModule("io.rokuko.azureflow", "AzureFlow") }
-    }
     //CraftEngine, CustomFishing
     maven("https://repo.momirealms.net/releases/")
     //Eco
@@ -45,7 +35,7 @@ dependencies {
     compileOnly("com.crypticlib:bukkit-i18n:${rootProject.findProperty("crypticlibVer")}")
     compileOnly("com.crypticlib:common-script:${rootProject.findProperty("crypticlibVer")}")
     compileOnly("io.papermc.paper:paper-api:${rootProject.findProperty("paperApiVer")}")
-    //AzureFlow
+    //AzureFlow, 托管在 https://repo2.crypticlib.com/releases/
     compileOnly("io.rokuko.azureflow:AzureFlow:1.0.2.4-rc1-build-41216")
     //CraftEngine
     compileOnly("net.momirealms:craft-engine-core:${rootProject.findProperty("craftEngineVer")}")

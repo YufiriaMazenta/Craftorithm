@@ -27,11 +27,6 @@ public enum TriggerCooldown {
         return expireTime != null && System.currentTimeMillis() < expireTime;
     }
 
-    public void setCooldown(Trigger trigger, UUID playerUniqueId) {
-        if (trigger.cooldownMillis() <= 0) return;
-        cooldownMap.put(buildKey(trigger, playerUniqueId), System.currentTimeMillis() + trigger.cooldownMillis());
-    }
-
     public boolean tryAcquire(Trigger trigger, UUID playerUniqueId) {
         if (trigger.cooldownMillis() <= 0) return true;
         CooldownKey key = buildKey(trigger, playerUniqueId);

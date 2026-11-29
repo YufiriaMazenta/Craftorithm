@@ -65,12 +65,7 @@ public final class OpenMenuCommand extends AbstractSubcommand {
                 return;
             }
         }
-        Runnable open = () -> menuOpener.apply(target);
-        if (CrypticLibBukkit.isFolia()) {
-            CrypticLibBukkit.scheduler().entity(target).submit(open);
-        } else {
-            open.run();
-        }
+        CrypticLibBukkit.scheduler().entity(target).submit(() -> menuOpener.apply(target));
     }
 
 

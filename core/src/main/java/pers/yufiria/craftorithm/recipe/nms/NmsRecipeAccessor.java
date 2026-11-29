@@ -99,11 +99,7 @@ public interface NmsRecipeAccessor {
         rebuildRecipes();
         buildRecipePacket();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (crypticlib.CrypticLibBukkit.isFolia()) {
-                crypticlib.CrypticLibBukkit.scheduler().entity(player).submit(() -> syncRecipes(player));
-            } else {
-                syncRecipes(player);
-            }
+            syncRecipes(player);
         }
     }
 

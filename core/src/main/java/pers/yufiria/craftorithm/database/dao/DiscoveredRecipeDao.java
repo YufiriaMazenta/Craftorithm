@@ -3,6 +3,10 @@ package pers.yufiria.craftorithm.database.dao;
 import crypticlib.CrypticLib;
 import crypticlib.CrypticLibBukkit;
 import crypticlib.CrypticLibPlugin;
+import crypticlib.database.connection.ConnectionSource;
+import crypticlib.database.dao.Dao;
+import crypticlib.database.dao.DaoManager;
+import crypticlib.database.table.TableUtils;
 import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
@@ -14,11 +18,11 @@ import org.bukkit.entity.Player;
 import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.ReloadManager;
 import pers.yufiria.craftorithm.database.DataSourceManager;
+import pers.yufiria.craftorithm.database.entity.DiscoveredRecipe;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 
 import java.sql.SQLException;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @LifecycleTaskConfig(
@@ -31,171 +35,160 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
 
     INSTANCE;
 
-    private DiscoveredRecipeStore store;
+    private Dao<DiscoveredRecipe> dao;
     private CrypticLibRunnable periodSaveTask;
-    private record Snapshot(Set<String> keys, boolean restored) {
-        Snapshot followedBy(Snapshot later) {
-            if (later.restored) return later;
-            Set<String> union = new HashSet<>(keys);
-            union.addAll(later.keys);
-            return new Snapshot(union, restored);
+
+    private void initTable() {
+        try {
+            ConnectionSource connectionSource = DataSourceManager.INSTANCE.databaseConnection();
+            dao = DaoManager.createDao(connectionSource, DiscoveredRecipe.class);
+            TableUtils.createTableIfNotExists(connectionSource, DiscoveredRecipe.class);
+        } catch (SQLException e) {
+            CrypticLib.error("Failed to initialize discovered_recipes table: " + e.getMessage());
         }
     }
 
-    private final Map<UUID, Snapshot> pending = new LinkedHashMap<>();
-    private final Map<UUID, Long> restoredGeneration = new ConcurrentHashMap<>();
-    private boolean scheduled;
-
     public Set<String> getDiscoveredRecipes(UUID playerUuid) {
-        synchronized (DataSourceManager.INSTANCE) {
-            try {
-                if (store != null) return store.load(playerUuid);
-            } catch (SQLException error) {
-                CrypticLib.error("Failed to read recipes for " + playerUuid, error);
+        try {
+            List<DiscoveredRecipe> recipes = dao.queryBuilder().where(
+                where -> where.equals("player_uuid", playerUuid)
+            ).query();
+            Set<String> result = new HashSet<>();
+            for (DiscoveredRecipe recipe : recipes) {
+                result.add(recipe.getRecipeKey());
             }
+            return result;
+        } catch (SQLException e) {
+            CrypticLib.error("Failed to get discovered recipes for " + playerUuid + ": " + e.getMessage());
             return new HashSet<>();
         }
     }
 
-    // Called on the player's owning thread, including the quit event before retirement.
-    public void capture(Player player) {
-        capture(player, true);
-    }
-
-    private void capture(Player player, boolean async) {
-        long generation = ReloadManager.INSTANCE.generation();
-        if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value() || ReloadManager.INSTANCE.isReloading()) return;
-        Set<NamespacedKey> allowed = RecipeManager.INSTANCE.serverRecipeKeys();
-        if (allowed.isEmpty()) return;
-        Set<String> keys = player.getDiscoveredRecipes().stream()
-            .filter(allowed::contains).map(NamespacedKey::toString).collect(Collectors.toSet());
-        synchronized (pending) {
-            if (generation != ReloadManager.INSTANCE.generation() || ReloadManager.INSTANCE.isReloading()) return;
-            UUID id = player.getUniqueId();
-            pending.merge(id, new Snapshot(keys, Objects.equals(restoredGeneration.get(id), generation)), Snapshot::followedBy);
-            if (async && !scheduled) {
-                scheduled = true;
-                CrypticLibBukkit.scheduler().async().submit(this::flushPending);
-            }
+    public void saveDiscoveredRecipes(UUID playerUuid, Set<String> recipeKeys) {
+        //重载期间配方键快照不完整: 按快照过滤会把"本轮还没加载到"误判成"配方已删除", 直接跳过本轮保存
+        if (ReloadManager.INSTANCE.isReloading()) {
+            CrypticLib.verbose("Skip saving discovered recipes for " + playerUuid + ": plugin is reloading");
+            return;
         }
-    }
-
-    public void flushPending() {
-        synchronized (DataSourceManager.INSTANCE) {
-            while (true) {
-                UUID player;
-                Snapshot snapshot;
-                synchronized (pending) {
-                    var entries = pending.entrySet().iterator();
-                    if (!entries.hasNext()) {
-                        scheduled = false;
-                        return;
-                    }
-                    var entry = entries.next();
-                    player = entry.getKey();
-                    snapshot = entry.getValue();
-                    entries.remove();
-                }
-                if (store != null) {
-                    try {
-                        store.save(player, snapshot.keys(), snapshot.restored());
-                    } catch (SQLException error) {
-                        CrypticLib.error("Failed to save recipes for " + player, error);
-                    }
-                }
-            }
+        //快照为空说明配方表尚未建立(重载刚开始或关闭阶段已清空), 同样不能拿它做删除判断
+        if (RecipeManager.INSTANCE.serverRecipeKeys().isEmpty()) {
+            CrypticLib.verbose("Skip saving discovered recipes for " + playerUuid + ": server recipe keys not ready");
+            return;
         }
-    }
+        try {
+            Set<String> currentKeys = getDiscoveredRecipes(playerUuid);
 
-    public void saveDiscoveredRecipes(UUID player, Set<String> keys) {
-        synchronized (DataSourceManager.INSTANCE) {
-            if (store == null) return;
-            try {
-                store.save(player, keys);
-            } catch (SQLException error) {
-                CrypticLib.error("Failed to save recipes for " + player, error);
+            //删除数据库里已经不存在的配方
+            Set<String> toRemove = new HashSet<>(currentKeys);
+            toRemove.removeAll(recipeKeys);
+            if (!toRemove.isEmpty()) {
+                dao.deleteBuilder().where(
+                    where -> where.equals("player_uuid", playerUuid).and().in("recipe_key", toRemove.toArray())
+                ).delete();
             }
+            int removedRecipesCount = toRemove.size();
+            if (removedRecipesCount > 0) {
+                CrypticLib.verbose("Removed " + removedRecipesCount + " discovered recipes for player: " + playerUuid);
+            }
+
+            //存入新增的已解锁配方
+            Set<String> toAdd = new HashSet<>(recipeKeys);
+            toAdd.removeAll(currentKeys);
+            for (String recipeKey : toAdd) {
+                dao.create(new DiscoveredRecipe(playerUuid, recipeKey));
+            }
+            int addedRecipesCount = toAdd.size();
+            if (addedRecipesCount > 0) {
+                CrypticLib.verbose("Saved " + toAdd.size() + " discovered recipes for player: " + playerUuid);
+            }
+        } catch (SQLException e) {
+            CrypticLib.error("Failed to save discovered recipes for " + playerUuid, e);
         }
     }
 
     public void saveAllOnlinePlayersData() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            CrypticLibBukkit.scheduler().entity(player).submit(() -> capture(player));
+        Collection<? extends Player> onlinePlayers = Bukkit.getOnlinePlayers();
+        if (onlinePlayers.isEmpty()) {
+            return;
         }
+        Set<String> serverRecipeKeys = RecipeManager.INSTANCE.serverRecipeKeys().stream()
+            .map(Objects::toString)
+            .collect(Collectors.toSet());
+        for (Player player : onlinePlayers) {
+            UUID uuid = player.getUniqueId();
+            Set<String> localRecipes = player.getDiscoveredRecipes().stream()
+                .map(NamespacedKey::toString)
+                .collect(Collectors.toSet());
+            localRecipes.retainAll(serverRecipeKeys);
+            saveDiscoveredRecipes(uuid, localRecipes);
+        }
+        CrypticLib.verbose("Saved online players' discovered recipes");
     }
 
     @Override
-    public void onLifecycle(CrypticLibPlugin plugin, LifecyclePhase phase) {
+    public void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
+        switch (lifecyclePhase) {
+            case RELOAD -> {
+                if (PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
+                    initTable();
+                    startPeriodicSaveTask();
+                }
+            }
+            case DISABLE -> {
+                if (PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
+                    try {
+                        saveAllOnlinePlayersData();
+                    } catch (Exception e) {
+                        CrypticLib.error("Failed to save discovered recipes on disable: " + e.getMessage());
+                    }
+                }
+            }
+        }
+    }
+
+    private void startPeriodicSaveTask() {
+        int intervalTicks = PluginConfigs.SAVE_DISCOVERED_RECIPES_INTERVAL_TICKS.value();
         if (periodSaveTask != null) {
             periodSaveTask.cancel();
-            periodSaveTask = null;
         }
-        if (phase == LifecyclePhase.DISABLE) {
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                if (!CrypticLibBukkit.isFolia() || Bukkit.isOwnedByCurrentRegion(player)) capture(player, false);
-            }
-            flushPending();
-        }
-        restoredGeneration.clear();
-        synchronized (DataSourceManager.INSTANCE) {
-            store = null;
-            if (phase != LifecyclePhase.RELOAD || !PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
-            try {
-                store = new DiscoveredRecipeStore(DataSourceManager.INSTANCE.databaseConnection());
-            } catch (SQLException error) {
-                CrypticLib.error("Failed to initialize discovered recipes", error);
-                return;
-            }
-        }
-        long interval = Math.max(1, PluginConfigs.SAVE_DISCOVERED_RECIPES_INTERVAL_TICKS.value());
         periodSaveTask = new CrypticLibRunnable() {
             @Override
             public void run() {
-                saveAllOnlinePlayersData();
-            }
-        };
-        periodSaveTask.submitRepeating(interval, interval);
-    }
-
-    public void loadOnlinePlayersDiscoveredRecipes() {
-        if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
-        for (Player player : Bukkit.getOnlinePlayers()) restore(player);
-    }
-
-    public void restore(Player player) {
-        UUID id = player.getUniqueId();
-        long generation = ReloadManager.INSTANCE.generation();
-        CrypticLibBukkit.scheduler().async().submit(() -> {
-            Set<String> stored;
-            synchronized (DataSourceManager.INSTANCE) {
-                if (store == null || generation != ReloadManager.INSTANCE.generation()) return;
-                // A reconnect can run before the previous session's quit snapshot was written.
-                flushPending();
+                if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
                 try {
-                    stored = store.load(id);
-                } catch (SQLException error) {
-                    CrypticLib.error("Failed to restore recipes for " + id, error);
-                    return;
+                    saveAllOnlinePlayersData();
+                } catch (Exception e) {
+                    CrypticLib.error("Failed to periodic save discovered recipes: " + e.getMessage());
                 }
             }
-            CrypticLibBukkit.scheduler().entity(player).submit(() -> {
-                if (!player.isOnline() || generation != ReloadManager.INSTANCE.generation()
-                    || Objects.equals(restoredGeneration.get(id), generation)) return;
-                Set<NamespacedKey> allowed = RecipeManager.INSTANCE.serverRecipeKeys();
-                if (allowed.isEmpty()) return;
-                List<NamespacedKey> keys = stored.stream().map(NamespacedKey::fromString)
-                    .filter(Objects::nonNull).filter(allowed::contains).toList();
-                if (!keys.isEmpty()) player.discoverRecipes(keys);
-                restoredGeneration.put(id, generation);
-            });
-        });
+        };
+        periodSaveTask.submitAsyncRepeating(intervalTicks, intervalTicks);
     }
 
-    public void onQuit(Player player) {
-        try {
-            capture(player);
-        } finally {
-            restoredGeneration.remove(player.getUniqueId());
+    /**
+     * 从数据库读取所有在线玩家的已解锁配方并解锁
+     */
+    public void loadOnlinePlayersDiscoveredRecipes() {
+        if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
+        Set<String> serverRecipeKeys = RecipeManager.INSTANCE.serverRecipeKeys().stream()
+            .map(Objects::toString)
+            .collect(Collectors.toSet());
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            try {
+                Set<String> dbRecipes = getDiscoveredRecipes(player.getUniqueId());
+                dbRecipes.retainAll(serverRecipeKeys);
+                if (!dbRecipes.isEmpty()) {
+                    List<NamespacedKey> keys = dbRecipes.stream()
+                        .map(NamespacedKey::fromString)
+                        .filter(Objects::nonNull)
+                        .toList();
+                    CrypticLibBukkit.scheduler().entity(player).submit(() -> player.discoverRecipes(keys));
+                }
+            } catch (Exception e) {
+                CrypticLib.error("Failed to load discovered recipes for " + player.getName() + ": " + e.getMessage());
+            }
         }
+        CrypticLib.info("Loaded discovered recipes for online players");
     }
+
 }

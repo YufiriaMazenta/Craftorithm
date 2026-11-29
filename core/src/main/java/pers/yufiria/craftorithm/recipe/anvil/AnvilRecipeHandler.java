@@ -51,6 +51,8 @@ public enum AnvilRecipeHandler implements Listener {
     }
 
     public boolean unregisterAnvilRecipe(final NamespacedKey recipeKey) {
+        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+            throw new UnsupportedOperationException("AnvilRecipe is not enabled");
         return anvilRecipes.remove(recipeKey) != null;
     }
 

@@ -34,7 +34,6 @@ dependencies {
     //内嵌PostgreSQL, 本地无需安装数据库服务
     testImplementation("io.zonky.test:embedded-postgres:2.0.7")
     testImplementation("io.zonky.test.postgres:embedded-postgres-binaries-windows-amd64:16.4.0")
-    testRuntimeOnly("org.xerial:sqlite-jdbc:3.49.1.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
 }
 

@@ -1,6 +1,6 @@
 package pers.yufiria.craftorithm.command.recipe;
 
-import java.util.Locale;
+import crypticlib.CrypticLibBukkit;
 import crypticlib.Invoker;
 import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
@@ -21,10 +21,7 @@ import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 public final class RecipeBookCommand extends AbstractSubcommand {
@@ -71,18 +68,13 @@ public final class RecipeBookCommand extends AbstractSubcommand {
             LangUtils.sendLang(invoker, Languages.COMMAND_RECIPEBOOK_TYPE_NOT_FOUND, Map.of("<recipe_type>", typeKey));
             return;
         }
-        Runnable open = () -> {
+        CrypticLibBukkit.scheduler().entity(target).submit(() -> {
             if (typeKey == null) {
                 new RecipeBookTypeSelectMenu(target).openMenu();
             } else {
                 new RecipeListMenu(target, recipeType, SortMode.NAME_ASC).openMenu();
             }
-        };
-        if (crypticlib.CrypticLibBukkit.isFolia()) {
-            crypticlib.CrypticLibBukkit.scheduler().entity(target).submit(open);
-        } else {
-            open.run();
-        }
+        });
     }
 
 

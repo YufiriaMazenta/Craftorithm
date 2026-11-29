@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.util;
 
-import crypticlib.CrypticLibBukkit;
 import crypticlib.Invoker;
 import crypticlib.lang.node.StringLang;
 import org.bukkit.Bukkit;
@@ -28,11 +27,6 @@ public class LangUtils {
 
     public static void sendLang(CommandSender receiver, StringLang message, Map<String, String> formatMap) {
         if (receiver == null) {
-            return;
-        }
-        if (receiver instanceof Player player && CrypticLibBukkit.isFolia() && !Bukkit.isOwnedByCurrentRegion(player)) {
-            Map<String, String> placeholders = new HashMap<>(formatMap);
-            CrypticLibBukkit.scheduler().entity(player).submit(() -> sendLang(player, message, placeholders));
             return;
         }
         formatMap = new HashMap<>(formatMap);
