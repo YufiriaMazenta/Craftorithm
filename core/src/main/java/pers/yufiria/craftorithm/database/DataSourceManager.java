@@ -38,7 +38,7 @@ public enum DataSourceManager implements LifecycleTask {
     }
 
     @Override
-    public void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
+    public synchronized void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
         switch (lifecyclePhase) {
             case RELOAD -> {
                 if (databaseConnection != null) {

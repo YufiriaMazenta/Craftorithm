@@ -40,7 +40,13 @@ public enum DiscoveredRecipesDataHandler implements Listener {
 
                 CrypticLibBukkit.scheduler().async().submit(() -> {
                     try {
-                        Set<String> dbRecipes = DiscoveredRecipeDao.INSTANCE.getDiscoveredRecipes(uuid);
+                        Set<String> dbRecipes = DiscoveredRecipeDao.INSTANCE.loadDiscoveredRecipes(uuid);
+                        if (dbRecipes == null) {
+                            //读取失败不能标记已恢复, 否则退出保存会拿不完整的快照删记录
+                            return;
+                        }
+                        //数据库内容已读回本地, 之后的快照才可以安全删除多余记录
+                        DiscoveredRecipeDao.INSTANCE.markRestored(uuid);
 
                         Set<String> serverRecipeKeys = RecipeManager.INSTANCE.serverRecipeKeys().stream()
                             .map(Objects::toString)
@@ -95,6 +101,8 @@ public enum DiscoveredRecipesDataHandler implements Listener {
                 DiscoveredRecipeDao.INSTANCE.saveDiscoveredRecipes(uuid, localRecipes);
             } catch (Exception e) {
                 CrypticLib.error("Failed to sync discovered recipes on quit for " + player.getName() + ": " + e.getMessage());
+            } finally {
+                DiscoveredRecipeDao.INSTANCE.clearRestored(uuid);
             }
         });
     }
