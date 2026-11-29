@@ -246,7 +246,10 @@ public class RecipeUtils {
         CrypticLibBukkit.scheduler().async().submit(() -> {
             List<NamespacedKey> discoverRecipes = matchRecipeKeys(recipeKeyPattern);
             CrypticLibBukkit.scheduler().entity(target).submit(() -> {
-                callback.accept(target.discoverRecipes(discoverRecipes));
+                int oldDiscoveredNum = target.getDiscoveredRecipes().size();
+                target.discoverRecipes(discoverRecipes);
+                int newDiscoveredNum = target.getDiscoveredRecipes().size();
+                callback.accept(newDiscoveredNum - oldDiscoveredNum);
             });
         });
     }
@@ -262,7 +265,10 @@ public class RecipeUtils {
         CrypticLibBukkit.scheduler().async().submit(() -> {
             List<NamespacedKey> undiscoverRecipes = matchRecipeKeys(recipeKeyPattern);
             CrypticLibBukkit.scheduler().entity(target).submit(() -> {
-                callback.accept(target.undiscoverRecipes(undiscoverRecipes));
+                int oldDiscoveredNum = target.getDiscoveredRecipes().size();
+                target.undiscoverRecipes(undiscoverRecipes);
+                int newDiscoveredNum = target.getDiscoveredRecipes().size();
+                callback.accept(oldDiscoveredNum - newDiscoveredNum);
             });
         });
     }
