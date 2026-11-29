@@ -40,12 +40,11 @@ public enum ItemManager implements LifecycleTask {
     INSTANCE;
 
 
-    private final Map<String, ItemProvider> itemProviderMap = new LinkedHashMap<>();
+    private volatile Map<String, ItemProvider> itemProviderMap = Map.of();
     private BukkitConfigWrapper itemPacksConfig;
     private final Map<String, ItemPack> itemPacks = new ConcurrentHashMap<>();
     //重载在异步线程进行,而该列表会被主线程的合成事件读取,因此使用不可变快照整体替换
     private volatile List<IngredientRestrictionRule> ingredientRestrictionRules = List.of();
-    private final Lazy<Map<String, ItemProvider>> lazyItemProviderView = Lazy.of(() -> Collections.unmodifiableMap(itemProviderMap));
     //以下视图缓存针对的底层集合均为final字段且只做clear/重填与单条增删, 引用从不替换, 视图恒有效, 无需失效
     private final Lazy<Set<String>> lazyItemPackIdsView = Lazy.of(() -> Collections.unmodifiableSet(itemPacks.keySet()));
 
@@ -54,12 +53,14 @@ public enum ItemManager implements LifecycleTask {
      *
      * @param itemProvider
      */
-    public void regItemProvider(ItemProvider itemProvider) {
+    public synchronized void regItemProvider(ItemProvider itemProvider) {
         Preconditions.checkArgument(
             !itemProvider.namespace().equalsIgnoreCase(NamespacedKey.MINECRAFT),
             "Item provider cannot use namespace minecraft"
         );
-        itemProviderMap.put(itemProvider.namespace(), itemProvider);
+        Map<String, ItemProvider> next = new LinkedHashMap<>(itemProviderMap);
+        next.put(itemProvider.namespace(), itemProvider);
+        itemProviderMap = Collections.unmodifiableMap(next);
     }
 
     /**
@@ -68,23 +69,37 @@ public enum ItemManager implements LifecycleTask {
      * @param providerNamespace
      * @return
      */
-    public ItemProvider removeItemProvider(String providerNamespace) {
-        return itemProviderMap.remove(providerNamespace);
+    public synchronized ItemProvider removeItemProvider(String providerNamespace) {
+        Map<String, ItemProvider> next = new LinkedHashMap<>(itemProviderMap);
+        ItemProvider removed = next.remove(providerNamespace);
+        itemProviderMap = Collections.unmodifiableMap(next);
+        return removed;
     }
 
     /**
      * 重置物品提供源列表
      */
     @ApiStatus.Internal
-    public void resetItemProviders() {
-        itemProviderMap.clear();
+    public synchronized void resetItemProviders() {
+        itemProviderMap = Map.of();
+    }
+
+    @ApiStatus.Internal
+    public synchronized void replaceItemProviders(List<ItemProvider> providers) {
+        Map<String, ItemProvider> next = new LinkedHashMap<>();
+        for (ItemProvider provider : providers) {
+            Preconditions.checkArgument(!provider.namespace().equalsIgnoreCase(NamespacedKey.MINECRAFT),
+                "Item provider cannot use namespace minecraft");
+            next.put(provider.namespace(), provider);
+        }
+        itemProviderMap = Collections.unmodifiableMap(next);
     }
 
     /**
      * 已注册的物品提供源, 按挂钩优先级顺序
      */
     public Map<String, ItemProvider> itemProviders() {
-        return lazyItemProviderView.get();
+        return itemProviderMap;
     }
 
     /**
@@ -284,10 +299,9 @@ public enum ItemManager implements LifecycleTask {
             case RELOAD -> {
                 reloadItemPacks();
                 reloadIngredientRestrictionRules();
-                lazyItemProviderView.invalidate();
             }
             case DISABLE -> {
-                itemProviderMap.clear();
+                itemProviderMap = Map.of();
                 itemPacks.clear();
             }
         }
