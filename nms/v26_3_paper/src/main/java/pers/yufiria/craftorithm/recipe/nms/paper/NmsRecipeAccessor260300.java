@@ -7,6 +7,7 @@ import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
+import crypticlib.util.Lazy;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
@@ -39,7 +40,8 @@ public enum NmsRecipeAccessor260300 implements NmsRecipeAccessor, LifecycleTask 
 
     INSTANCE;
 
-    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+    //静态初始化不能触碰 NMS 类: 每个版本的 accessor 都会被注册进 COMPAT, 在不匹配的服务端上也会被类加载
+    private static final Lazy<RecipeTableSession<RecipeHolder<?>>> RECIPE_TABLE = Lazy.of(() -> new RecipeTableSession<>(
         RecipeTableSession.Order.APPEND,
         RecipeHolder::id,
         () -> MinecraftServer.getServer().getRecipeManager().recipes.byType.values(),
@@ -49,7 +51,7 @@ public enum NmsRecipeAccessor260300 implements NmsRecipeAccessor, LifecycleTask 
             recipes.forEach(table::addRecipe);
             MinecraftServer.getServer().getRecipeManager().recipes = table;
         }
-    );
+    ));
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
@@ -124,7 +126,7 @@ public enum NmsRecipeAccessor260300 implements NmsRecipeAccessor, LifecycleTask 
             }
         }
         AsyncCatcher.catchOp("Recipe Add");
-        RECIPE_TABLE.add(recipeHolder);
+        RECIPE_TABLE.get().add(recipeHolder);
         if (sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
@@ -134,7 +136,7 @@ public enum NmsRecipeAccessor260300 implements NmsRecipeAccessor, LifecycleTask 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
         ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> minecraftKey = CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey);
-        boolean removed = RECIPE_TABLE.remove(minecraftKey);
+        boolean removed = RECIPE_TABLE.get().remove(minecraftKey);
         if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
@@ -143,12 +145,12 @@ public enum NmsRecipeAccessor260300 implements NmsRecipeAccessor, LifecycleTask 
 
     @Override
     public void startRecipeUpdate() {
-        RECIPE_TABLE.start();
+        RECIPE_TABLE.get().start();
     }
 
     @Override
     public void endRecipeUpdate() {
-        RECIPE_TABLE.end();
+        RECIPE_TABLE.get().end();
     }
 
     @Override

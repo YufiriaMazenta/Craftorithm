@@ -6,6 +6,7 @@ import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
+import crypticlib.util.Lazy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +31,8 @@ public enum NmsRecipeAccessor12002 implements NmsRecipeAccessor, LifecycleTask {
 
     INSTANCE;
 
-    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+    //静态初始化不能触碰 NMS 类: 每个版本的 accessor 都会被注册进 COMPAT, 在不匹配的服务端上也会被类加载
+    private static final Lazy<RecipeTableSession<RecipeHolder<?>>> RECIPE_TABLE = Lazy.of(() -> new RecipeTableSession<>(
         RecipeTableSession.Order.PREPEND,
         RecipeHolder::a,
         () -> {
@@ -41,16 +43,16 @@ public enum NmsRecipeAccessor12002 implements NmsRecipeAccessor, LifecycleTask {
             return recipes;
         },
         recipes -> MinecraftServer.getServer().aE().a(recipes)
-    );
+    ));
 
     @Override
     public void startRecipeUpdate() {
-        RECIPE_TABLE.start();
+        RECIPE_TABLE.get().start();
     }
 
     @Override
     public void endRecipeUpdate() {
-        RECIPE_TABLE.end();
+        RECIPE_TABLE.get().end();
     }
 
     @Override
@@ -94,13 +96,13 @@ public enum NmsRecipeAccessor12002 implements NmsRecipeAccessor, LifecycleTask {
             }
         }
         AsyncCatcher.catchOp("Recipe Add");
-        RECIPE_TABLE.add(nms);
+        RECIPE_TABLE.get().add(nms);
         return RegisterResult.SUCCESS;
     }
 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        boolean removed = RECIPE_TABLE.remove(CraftNamespacedKey.toMinecraft(recipeKey));
+        boolean removed = RECIPE_TABLE.get().remove(CraftNamespacedKey.toMinecraft(recipeKey));
         if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
