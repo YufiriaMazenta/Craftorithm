@@ -71,16 +71,28 @@ public interface NmsRecipeAccessor {
     }
 
     /**
-     * 开启一轮配方表更新会话, 与 {@link #endRecipeUpdate()} 成对使用
+     * 在一轮配方表更新会话里执行给定操作, 结束后一次性写入配方表
      * <p>
-     * 会话期间的增删先暂存, 结束时一次性写入配方表, 避免批量改动时其它 region 线程读到只完成一半的表。
-     * 单线程服务端的实现没有并发读者, 不需要暂存, 不用重写
+     * 会话期间的增删先暂存, 避免批量改动时其它 region 线程读到只完成一半的表。
+     * 单线程服务端的实现没有并发读者, 直接执行即可, 不用重写
+     */
+    default void updateRecipes(Runnable action) {
+        startRecipeUpdate();
+        try {
+            action.run();
+        } finally {
+            endRecipeUpdate();
+        }
+    }
+
+    /**
+     * 开启一轮配方表更新会话, 不直接调用, 用 {@link #updateRecipes(Runnable)}
      */
     default void startRecipeUpdate() {
     }
 
     /**
-     * 结束一轮配方表更新会话, 把暂存的改动一次性写入配方表; 未开启会话时调用不做任何事
+     * 结束一轮配方表更新会话, 不直接调用, 用 {@link #updateRecipes(Runnable)}
      */
     default void endRecipeUpdate() {
     }
