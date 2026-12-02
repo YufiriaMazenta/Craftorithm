@@ -20,6 +20,7 @@ import org.bukkit.craftbukkit.v1_21_R1.inventory.CraftRecipe;
 import org.bukkit.craftbukkit.v1_21_R1.inventory.CraftStonecuttingRecipe;
 import org.bukkit.craftbukkit.v1_21_R1.util.CraftNamespacedKey;
 import org.bukkit.inventory.*;
+import org.spigotmc.AsyncCatcher;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.util.IngredientUtils;
@@ -30,6 +31,23 @@ import java.util.Objects;
 public enum NmsRecipeAccessor12100 implements NmsRecipeAccessor, LifecycleTask {
 
     INSTANCE;
+
+    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+        RecipeTableSession.Order.APPEND,
+        RecipeHolder::a,
+        () -> MinecraftServer.getServer().aJ().d.values(),
+        recipes -> MinecraftServer.getServer().aJ().a(recipes)
+    );
+
+    @Override
+    public void startRecipeUpdate() {
+        RECIPE_TABLE.start();
+    }
+
+    @Override
+    public void endRecipeUpdate() {
+        RECIPE_TABLE.end();
+    }
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
@@ -79,13 +97,14 @@ public enum NmsRecipeAccessor12100 implements NmsRecipeAccessor, LifecycleTask {
                 return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
             }
         }
-        MinecraftServer.getServer().aJ().addRecipe(recipeHolder);
+        AsyncCatcher.catchOp("Recipe Add");
+        RECIPE_TABLE.add(recipeHolder);
         return RegisterResult.SUCCESS;
     }
 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        boolean removed = MinecraftServer.getServer().aJ().removeRecipe(CraftNamespacedKey.toMinecraft(recipeKey));
+        boolean removed = RECIPE_TABLE.remove(CraftNamespacedKey.toMinecraft(recipeKey));
         if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }

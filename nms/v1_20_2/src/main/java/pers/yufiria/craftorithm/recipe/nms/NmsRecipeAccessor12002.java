@@ -6,7 +6,11 @@ import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.network.protocol.game.PacketPlayOutRecipeUpdate;
+import net.minecraft.resources.MinecraftKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.EntityPlayer;
 import net.minecraft.world.item.crafting.IRecipe;
@@ -17,6 +21,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.craftbukkit.v1_20_R2.inventory.CraftRecipe;
 import org.bukkit.craftbukkit.v1_20_R2.util.CraftNamespacedKey;
 import org.bukkit.inventory.*;
+import org.spigotmc.AsyncCatcher;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 
@@ -24,6 +29,29 @@ import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 public enum NmsRecipeAccessor12002 implements NmsRecipeAccessor, LifecycleTask {
 
     INSTANCE;
+
+    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+        RecipeTableSession.Order.PREPEND,
+        RecipeHolder::a,
+        () -> {
+            List<RecipeHolder<?>> recipes = new ArrayList<>();
+            for (Map<MinecraftKey, RecipeHolder<?>> byId : MinecraftServer.getServer().aE().c.values()) {
+                recipes.addAll(byId.values());
+            }
+            return recipes;
+        },
+        recipes -> MinecraftServer.getServer().aE().a(recipes)
+    );
+
+    @Override
+    public void startRecipeUpdate() {
+        RECIPE_TABLE.start();
+    }
+
+    @Override
+    public void endRecipeUpdate() {
+        RECIPE_TABLE.end();
+    }
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
@@ -65,13 +93,14 @@ public enum NmsRecipeAccessor12002 implements NmsRecipeAccessor, LifecycleTask {
                 return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
             }
         }
-        MinecraftServer.getServer().aE().addRecipe(nms);
+        AsyncCatcher.catchOp("Recipe Add");
+        RECIPE_TABLE.add(nms);
         return RegisterResult.SUCCESS;
     }
 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        boolean removed = MinecraftServer.getServer().aE().removeRecipe(CraftNamespacedKey.toMinecraft(recipeKey));
+        boolean removed = RECIPE_TABLE.remove(CraftNamespacedKey.toMinecraft(recipeKey));
         if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }

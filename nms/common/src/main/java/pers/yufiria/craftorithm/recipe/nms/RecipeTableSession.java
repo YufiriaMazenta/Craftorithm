@@ -1,0 +1,197 @@
+package pers.yufiria.craftorithm.recipe.nms;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * 以整表替换的方式改写服务端配方表。
+ * <p>
+ * Folia 上每个 region 线程都会查询配方, 原地增删会让别的线程读到完成一半的表并抛出
+ * ConcurrentModificationException。所以改动都落在私有副本上, 结束时重建一张表并整体替换引用,
+ * 读者只会看到完整的旧表或完整的新表。
+ * <p>
+ * {@link #start()} 与 {@link #end()} 之间是一轮会话, 期间的增删只记成差异, 结束时发布一次;
+ * 没有会话时单条增删也走"复制当前表再发布"。发布以结束那一刻的表为底, 只合并本轮差异,
+ * 因此会话期间由其它路径增删的配方既不会被覆盖, 也不会被复活。
+ *
+ * @param <T> 配方表里保存的元素类型, 如 RecipeHolder 或 IRecipe
+ */
+public final class RecipeTableSession<T> {
+
+    /**
+     * 新增条目在同类配方中的位置, 需与服务端 addRecipe 的语义保持一致
+     */
+    public enum Order {
+        /**
+         * 追加到同类配方末尾, 越晚注册优先级越低
+         */
+        APPEND,
+        /**
+         * 插入到同类配方最前, 越晚注册优先级越高
+         */
+        PREPEND
+    }
+
+    private final Order order;
+    private final Function<T, Object> keyOf;
+    private final Supplier<? extends Collection<T>> snapshotter;
+    private final Consumer<List<T>> publisher;
+
+    private final Object lock = new Object();
+    private int depth;
+    //会话开始时的配方 id, 用于判断删除的条目是否存在
+    private Set<Object> startKeys;
+    //本轮新增的条目, 按注册顺序
+    private LinkedHashMap<Object, T> added;
+    //本轮要删掉的配方 id, 结束时统一删
+    private Set<Object> removed;
+
+    /**
+     * @param order     新增条目的位置
+     * @param keyOf     取配方 id, 用于去重
+     * @param snapshotter 读取服务端当前的完整配方表
+     * @param publisher 用给定的完整列表重建配方表并替换引用
+     */
+    public RecipeTableSession(Order order, Function<T, Object> keyOf,
+                              Supplier<? extends Collection<T>> snapshotter,
+                              Consumer<List<T>> publisher) {
+        this.order = order;
+        this.keyOf = keyOf;
+        this.snapshotter = snapshotter;
+        this.publisher = publisher;
+    }
+
+    /**
+     * 开启一轮更新会话, 可嵌套
+     */
+    public void start() {
+        synchronized (lock) {
+            if (depth++ > 0) {
+                return;
+            }
+            startKeys = keySet();
+            added = new LinkedHashMap<>();
+            removed = new LinkedHashSet<>();
+        }
+    }
+
+    /**
+     * 结束一轮更新会话, 最外层结束时发布本轮累积的改动
+     */
+    public void end() {
+        synchronized (lock) {
+            if (depth == 0 || --depth > 0) {
+                return;
+            }
+            List<T> table = assemble(snapshot());
+            startKeys = null;
+            added = null;
+            removed = null;
+            publisher.accept(table);
+        }
+    }
+
+    public void add(T value) {
+        Object key = keyOf.apply(value);
+        synchronized (lock) {
+            if (depth > 0) {
+                removed.remove(key);
+                added.put(key, value);
+                return;
+            }
+            LinkedHashMap<Object, T> table = snapshot();
+            //同 id 的旧条目要先摘掉: 追加时它会留在原位, 插入时又会盖掉新值
+            table.remove(key);
+            if (order == Order.APPEND) {
+                table.put(key, value);
+            } else {
+                LinkedHashMap<Object, T> reordered = new LinkedHashMap<>(Math.max(16, table.size() * 2));
+                reordered.put(key, value);
+                reordered.putAll(table);
+                table = reordered;
+            }
+            publisher.accept(new ArrayList<>(table.values()));
+        }
+    }
+
+    /**
+     * 删除一条配方
+     *
+     * @return 会话开始时表里是否有这个 id; 本轮刚新增的条目被撤销也算成功
+     */
+    public boolean remove(Object key) {
+        synchronized (lock) {
+            if (depth > 0) {
+                if (added.remove(key) != null) {
+                    return true;
+                }
+                if (!startKeys.contains(key)) {
+                    return false;
+                }
+                //记进删除表, 结束时统一删
+                removed.add(key);
+                return true;
+            }
+            LinkedHashMap<Object, T> table = snapshot();
+            if (table.remove(key) == null) {
+                return false;
+            }
+            publisher.accept(new ArrayList<>(table.values()));
+            return true;
+        }
+    }
+
+    private Set<Object> keySet() {
+        Collection<T> values = snapshotter.get();
+        Set<Object> keys = new HashSet<>(Math.max(16, values.size() * 2));
+        for (T value : values) {
+            keys.add(keyOf.apply(value));
+        }
+        return keys;
+    }
+
+    private LinkedHashMap<Object, T> snapshot() {
+        Collection<T> values = snapshotter.get();
+        LinkedHashMap<Object, T> table = new LinkedHashMap<>(Math.max(16, values.size() * 2));
+        for (T value : values) {
+            table.put(keyOf.apply(value), value);
+        }
+        return table;
+    }
+
+    /**
+     * 把本轮差异合并到给定表上, 其它路径的增删都保留。
+     * 新增条目按 {@link Order} 放到同类配方的最前或末尾
+     */
+    private List<T> assemble(LinkedHashMap<Object, T> table) {
+        removed.forEach(table::remove);
+        if (order == Order.PREPEND) {
+            List<Map.Entry<Object, T>> pending = new ArrayList<>(added.entrySet());
+            Collections.reverse(pending);
+            LinkedHashMap<Object, T> merged = new LinkedHashMap<>(Math.max(16, (table.size() + pending.size()) * 2));
+            for (Map.Entry<Object, T> entry : pending) {
+                table.remove(entry.getKey());
+                merged.put(entry.getKey(), entry.getValue());
+            }
+            merged.putAll(table);
+            return new ArrayList<>(merged.values());
+        }
+        for (Map.Entry<Object, T> entry : added.entrySet()) {
+            //后注册的排到末尾, 覆盖同名条目时也要挪过去
+            table.remove(entry.getKey());
+            table.put(entry.getKey(), entry.getValue());
+        }
+        return new ArrayList<>(table.values());
+    }
+
+}

@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeMap;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -26,6 +27,7 @@ import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.inventory.*;
 import org.spigotmc.AsyncCatcher;
 import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
+import pers.yufiria.craftorithm.recipe.nms.RecipeTableSession;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.util.IngredientUtils;
@@ -34,6 +36,13 @@ import pers.yufiria.craftorithm.util.IngredientUtils;
 public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask {
 
     INSTANCE;
+
+    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+        RecipeTableSession.Order.APPEND,
+        RecipeHolder::id,
+        () -> MinecraftServer.getServer().getRecipeManager().recipes.byType.values(),
+        recipes -> MinecraftServer.getServer().getRecipeManager().recipes = RecipeMap.create(recipes)
+    );
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
@@ -102,7 +111,7 @@ public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask 
             }
         }
         AsyncCatcher.catchOp("Recipe Add");
-        MinecraftServer.getServer().getRecipeManager().recipes.addRecipe(recipeHolder);
+        RECIPE_TABLE.add(recipeHolder);
         if (sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
@@ -112,11 +121,21 @@ public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
         ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> minecraftKey = CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey);
-        boolean removed = MinecraftServer.getServer().getRecipeManager().recipes.removeRecipe(minecraftKey);
+        boolean removed = RECIPE_TABLE.remove(minecraftKey);
         if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
         return removed;
+    }
+
+    @Override
+    public void startRecipeUpdate() {
+        RECIPE_TABLE.start();
+    }
+
+    @Override
+    public void endRecipeUpdate() {
+        RECIPE_TABLE.end();
     }
 
     @Override

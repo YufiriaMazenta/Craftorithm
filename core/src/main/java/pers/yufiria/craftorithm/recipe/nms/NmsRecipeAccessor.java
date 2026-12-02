@@ -71,6 +71,21 @@ public interface NmsRecipeAccessor {
     }
 
     /**
+     * 开启一轮配方表更新会话, 与 {@link #endRecipeUpdate()} 成对使用
+     * <p>
+     * 会话期间的增删先暂存, 结束时一次性写入配方表, 避免批量改动时其它 region 线程读到只完成一半的表。
+     * 单线程服务端的实现没有并发读者, 不需要暂存, 不用重写
+     */
+    default void startRecipeUpdate() {
+    }
+
+    /**
+     * 结束一轮配方表更新会话, 把暂存的改动一次性写入配方表; 未开启会话时调用不做任何事
+     */
+    default void endRecipeUpdate() {
+    }
+
+    /**
      * 静默重建客户端侧需要的配方数据(属性集/展示列表)
      * 1.20 ~ 1.21.1 的客户端直接接收全量配方列表, 没有派生数据, 默认留空
      */

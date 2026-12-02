@@ -60,11 +60,6 @@ public class PluginConfigs {
         "定时保存在线玩家已解锁配方到数据库的间隔（tick），默认300秒（5分钟）"
     );
 
-    public final static IntConfig MAX_REG_RECIPE_PER_TICK = new IntConfig(
-        "max_reg_recipe_per_tick",
-        100,
-        "每tick注册的配方数量，调低此数值可以减少服务器卡顿"
-    );
     public final static BooleanConfig LAZY_RECIPE_SYNC = new BooleanConfig(
         "lazy_recipe_sync",
         false,

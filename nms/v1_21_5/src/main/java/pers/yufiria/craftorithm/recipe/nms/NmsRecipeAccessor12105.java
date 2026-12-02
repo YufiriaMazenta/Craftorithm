@@ -11,6 +11,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.EntityPlayer;
 import net.minecraft.world.item.crafting.IRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeMap;
 import net.minecraft.world.item.crafting.RecipeStonecutting;
 import net.minecraft.world.item.crafting.TransmuteResult;
 import org.bukkit.NamespacedKey;
@@ -30,6 +31,23 @@ import pers.yufiria.craftorithm.util.IngredientUtils;
 public enum NmsRecipeAccessor12105 implements NmsRecipeAccessor, LifecycleTask {
 
     INSTANCE;
+
+    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+        RecipeTableSession.Order.APPEND,
+        RecipeHolder::a,
+        () -> MinecraftServer.getServer().aI().e.b.values(),
+        recipes -> MinecraftServer.getServer().aI().e = RecipeMap.a(recipes)
+    );
+
+    @Override
+    public void startRecipeUpdate() {
+        RECIPE_TABLE.start();
+    }
+
+    @Override
+    public void endRecipeUpdate() {
+        RECIPE_TABLE.end();
+    }
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
@@ -95,7 +113,7 @@ public enum NmsRecipeAccessor12105 implements NmsRecipeAccessor, LifecycleTask {
             }
         }
         AsyncCatcher.catchOp("Recipe Add");
-        MinecraftServer.getServer().aI().e.addRecipe(recipeHolder);
+        RECIPE_TABLE.add(recipeHolder);
         if (sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
@@ -104,7 +122,7 @@ public enum NmsRecipeAccessor12105 implements NmsRecipeAccessor, LifecycleTask {
 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        boolean removed = MinecraftServer.getServer().aI().e.removeRecipe(CraftRecipe.toMinecraft(recipeKey));
+        boolean removed = RECIPE_TABLE.remove(CraftRecipe.toMinecraft(recipeKey));
         if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }

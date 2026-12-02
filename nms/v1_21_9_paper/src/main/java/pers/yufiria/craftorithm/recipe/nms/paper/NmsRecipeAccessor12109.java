@@ -26,16 +26,22 @@ import org.bukkit.craftbukkit.inventory.CraftTransmuteRecipe;
 import org.bukkit.inventory.*;
 import org.spigotmc.AsyncCatcher;
 import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
+import pers.yufiria.craftorithm.recipe.nms.RecipeTableSession;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.util.IngredientUtils;
-
-import java.util.Collection;
 
 @LifecycleTaskConfig(schedules = @LifecycleSchedule(phase = LifecyclePhase.LOAD))
 public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
 
     INSTANCE;
+
+    private static final RecipeTableSession<RecipeHolder<?>> RECIPE_TABLE = new RecipeTableSession<>(
+        RecipeTableSession.Order.APPEND,
+        RecipeHolder::id,
+        () -> MinecraftServer.getServer().getRecipeManager().recipes.byType.values(),
+        recipes -> MinecraftServer.getServer().getRecipeManager().recipes = RecipeMap.create(recipes)
+    );
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
@@ -100,7 +106,7 @@ public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
             }
         }
         AsyncCatcher.catchOp("Recipe Add");
-        MinecraftServer.getServer().getRecipeManager().recipes.addRecipe(recipeHolder);
+        RECIPE_TABLE.add(recipeHolder);
         if (sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
@@ -110,17 +116,21 @@ public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
         ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> minecraftKey = CraftRecipe.toMinecraft(recipeKey);
-        RecipeMap recipeMap = MinecraftServer.getServer().getRecipeManager().recipes;
-        RecipeHolder<?> removed = recipeMap.byKey.remove(minecraftKey);
-        if (removed == null) {
-            return false;
-        }
-        Collection<? extends RecipeHolder<? extends net.minecraft.world.item.crafting.Recipe<?>>> recipes = recipeMap.byType(removed.value().getType());
-        boolean result = recipes.remove(removed);
-        if (result && sync2Client) {
+        boolean removed = RECIPE_TABLE.remove(minecraftKey);
+        if (removed && sync2Client) {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
-        return result;
+        return removed;
+    }
+
+    @Override
+    public void startRecipeUpdate() {
+        RECIPE_TABLE.start();
+    }
+
+    @Override
+    public void endRecipeUpdate() {
+        RECIPE_TABLE.end();
     }
 
     @Override
