@@ -1,5 +1,7 @@
 package pers.yufiria.craftorithm.recipe.nms;
 
+import crypticlib.CrypticLib;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -76,12 +78,15 @@ public final class RecipeTableSession<T> {
      */
     public void start() {
         synchronized (lock) {
-            if (depth++ > 0) {
+            if (depth > 0) {
+                depth++;
                 return;
             }
+            //先取快照再进入会话: 取快照失败时若已计数, 差异表还是空的, 结束时会二次抛错盖掉原始异常
             startKeys = keySet();
             added = new LinkedHashMap<>();
             removed = new LinkedHashSet<>();
+            depth = 1;
         }
     }
 
@@ -105,11 +110,18 @@ public final class RecipeTableSession<T> {
         Object key = keyOf.apply(value);
         synchronized (lock) {
             if (depth > 0) {
+                //会话开始时就在表里、且本轮没被删掉的条目算被覆盖; 本轮新增的条目被同名覆盖也算
+                if (added.containsKey(key) || (startKeys.contains(key) && !removed.contains(key))) {
+                    warnOverride(key);
+                }
                 removed.remove(key);
                 added.put(key, value);
                 return;
             }
             LinkedHashMap<Object, T> table = snapshot();
+            if (table.containsKey(key)) {
+                warnOverride(key);
+            }
             //同 id 的旧条目要先摘掉: 追加时它会留在原位, 插入时又会盖掉新值
             table.remove(key);
             if (order == Order.APPEND) {
@@ -133,6 +145,10 @@ public final class RecipeTableSession<T> {
         synchronized (lock) {
             if (depth > 0) {
                 if (added.remove(key) != null) {
+                    //会话开始时就在表里的条目被撤销后, 要补记进删除表, 后面再注册同 id 时才会按覆盖提示
+                    if (startKeys.contains(key)) {
+                        removed.add(key);
+                    }
                     return true;
                 }
                 if (!startKeys.contains(key)) {
@@ -149,6 +165,25 @@ public final class RecipeTableSession<T> {
             publisher.accept(new ArrayList<>(table.values()));
             return true;
         }
+    }
+
+    private void warnOverride(Object key) {
+        CrypticLib.warn(
+            "Recipe <recipe_key> overrides an existing recipe with the same id",
+            Map.of("<recipe_key>", displayKey(key))
+        );
+    }
+
+    /**
+     * 1.21.2 起配方 id 是 ResourceKey, 它的 toString 形如 ResourceKey[minecraft:recipe / ns:path], 日志里只取位置部分
+     */
+    private static String displayKey(Object key) {
+        String keyStr = key.toString();
+        int separator = keyStr.indexOf(" / ");
+        if (keyStr.startsWith("ResourceKey[") && separator > 0 && keyStr.endsWith("]")) {
+            return keyStr.substring(separator + 3, keyStr.length() - 1);
+        }
+        return keyStr;
     }
 
     private Set<Object> keySet() {

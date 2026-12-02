@@ -77,8 +77,8 @@ public interface NmsRecipeAccessor {
      * 单线程服务端的实现没有并发读者, 直接执行即可, 不用重写
      */
     default void updateRecipes(Runnable action) {
-        startRecipeUpdate();
         try {
+            startRecipeUpdate();
             action.run();
         } finally {
             endRecipeUpdate();

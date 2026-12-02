@@ -70,7 +70,12 @@ public enum RecipeManager implements LifecycleTask {
     //配方加载相关
     private void reloadRecipeManager(CompletableFuture<Void> completion) {
         //先清掉上一轮的配方, 解析期间玩家暂时没有插件配方可用
-        NmsRecipeAccessor.findImpl().updateRecipes(this::resetRecipes);
+        try {
+            NmsRecipeAccessor.findImpl().updateRecipes(this::resetRecipes);
+        } catch (Throwable throwable) {
+            //清理失败也要继续加载, 否则后面的解析不会开始, 本轮重载只能等30秒超时
+            CrypticLib.error("Unexpected error while resetting recipes", throwable);
+        }
         loadRecipesFromConfig(() -> {
             //无论中间哪一步抛异常都要走到收尾: 否则重载 future 永不完成, 只能等30秒超时兜底, 期间玩家配方不更新
             try {
