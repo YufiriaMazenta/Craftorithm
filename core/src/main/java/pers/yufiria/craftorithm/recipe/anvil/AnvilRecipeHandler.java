@@ -57,15 +57,17 @@ public enum AnvilRecipeHandler implements Listener {
     }
 
     public AnvilRecipe getAnvilRecipe(final NamespacedKey recipeKey) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
-            throw new UnsupportedOperationException("AnvilRecipe is not enabled");
+        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+            return null;
+        }
         return anvilRecipes.get(recipeKey);
     }
 
     @Nullable
     public AnvilRecipe matchAnvilRecipe(ItemStack base, ItemStack addition, World world) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
-            throw new UnsupportedOperationException("AnvilRecipe is not enabled");
+        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+            return null;
+        }
         if (ItemHelper.isAir(base) || ItemHelper.isAir(addition)) {
             return null;
         }

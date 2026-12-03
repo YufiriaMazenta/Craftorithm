@@ -72,6 +72,8 @@ public class EventUtils {
                     case CraftingInventory craftingInventory -> recipe = craftingInventory.getRecipe();
                     case SmithingInventory smithingInventory -> recipe = smithingInventory.getRecipe();
                     case AnvilInventory anvilInventory -> {
+                        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+                            return null;
                         ItemStack base = anvilInventory.getItem(0);
                         ItemStack addition = anvilInventory.getItem(1);
                         if (ItemHelper.isAir(base) || ItemHelper.isAir(addition))
