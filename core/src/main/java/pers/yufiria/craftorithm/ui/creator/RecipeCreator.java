@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.Craftorithm;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.config.Languages;
+import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.item.NamespacedItemId;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 import pers.yufiria.craftorithm.recipe.AutoDiscoverHandler;
@@ -42,8 +43,10 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("yyyyMMdd_HHmmss");
     //是否保存结果物品的全部组件, 开启时结果物品会被完整保存到内置物品源, 默认关闭
     private boolean resultSaveAllComponents = false;
-    //是否在配方书中自动解锁该配方, 默认关闭
-    private boolean autoDiscover = false;
+    //是否在配方书中自动解锁该配方, 初始状态取 config.yml 的默认值
+    private boolean autoDiscover = PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value();
+    //用户是否点过这个开关, 没点过则保存时不写 auto_discover 键, 让配方继续跟随配置默认值
+    private boolean autoDiscoverTouched = false;
 
     public RecipeCreator(
         @NotNull Player player,
@@ -69,8 +72,8 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
             this,
             () -> resultSaveAllComponents,
             value -> resultSaveAllComponents = value,
-            Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_ENABLED.value(),
-            Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_DISABLED.value()
+            Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_ENABLED,
+            Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_DISABLED
         );
     }
 
@@ -85,9 +88,12 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
             config,
             this,
             () -> autoDiscover,
-            value -> autoDiscover = value,
-            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_ENABLED.value(),
-            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DISABLED.value()
+            value -> {
+                autoDiscover = value;
+                autoDiscoverTouched = true;
+            },
+            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_ENABLED,
+            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DISABLED
         );
     }
 
@@ -106,7 +112,8 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
      *
      * @param player      操作玩家
      * @param resultId    结果物品id
-     * @param writeFields 写入该配方类型特有字段的回调; type / result / auto_discover / recipe_id 由本方法统一写入
+     * @param writeFields 写入该配方类型特有字段的回调; type / result / recipe_id 由本方法统一写入,
+     *                    auto_discover 仅在用户点过开关时写入
      */
     protected void saveAndRegister(
         @NotNull Player player,
@@ -122,7 +129,10 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
             recipeConfig.set("type", typeKey);
             recipeConfig.set("result", resultId.toString());
             writeFields.accept(recipeConfig);
-            recipeConfig.set(AutoDiscoverHandler.CONFIG_KEY, autoDiscover);
+            //没点过开关就不写这个键, 让配方继续跟随 config.yml 的默认值
+            if (autoDiscoverTouched) {
+                recipeConfig.set(AutoDiscoverHandler.CONFIG_KEY, autoDiscover);
+            }
             if (recipeId != null) {
                 recipeConfig.set("recipe_id", recipeId);
             }

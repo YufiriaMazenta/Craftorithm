@@ -40,6 +40,15 @@ public class PluginConfigs {
         "插件的日志级别，默认为info，可选debug/verbose/info/warn/error/off"
     );
 
+    public final static BooleanConfig RECIPE_DEFAULT_AUTO_DISCOVER = new BooleanConfig(
+        "recipe.default_auto_discover",
+        false,
+        List.of(
+            "配方配置中没有 auto_discover 项时使用的默认值",
+            "配方文件里写了 auto_discover 时以配方文件为准"
+        )
+    );
+
     public final static BooleanConfig SAVE_DISCOVERED_RECIPES_ENABLE = new BooleanConfig(
         "save_discovered_recipes.enable",
         true,

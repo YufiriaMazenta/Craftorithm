@@ -9,12 +9,15 @@ import crypticlib.lifecycle.LifecycleTaskConfig;
 import crypticlib.listener.EventListener;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.api.event.CraftorithmReloadDoneEvent;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
+import pers.yufiria.craftorithm.config.PluginConfigs;
 
 import java.util.Collection;
 import java.util.Set;
@@ -36,6 +39,13 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
      */
     public static final String CONFIG_KEY = "auto_discover";
 
+    /**
+     * 读取配方配置的自动解锁开关, 配方没写这个字段时取 config.yml 的默认值
+     */
+    public static boolean isAutoDiscoverEnabled(@NotNull ConfigurationSection recipeConfig) {
+        return recipeConfig.getBoolean(CONFIG_KEY, PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value());
+    }
+
     //注册在区域线程/异步线程都可能发生, 进服读取则在自己的区域线程, 因此用并发集合
     private final Set<NamespacedKey> autoUnlockRecipes = ConcurrentHashMap.newKeySet();
 
@@ -45,7 +55,7 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
 
     @EventHandler
     public void onRecipeLoad(RecipeRegisterEvent event) {
-        if (!event.recipeConfig().getBoolean(CONFIG_KEY, false)) {
+        if (!isAutoDiscoverEnabled(event.recipeConfig())) {
             //关闭时同步移出待解锁集合, 否则改配置后要等到下次重载才生效
             autoUnlockRecipes.remove(event.recipeKey());
             return;
