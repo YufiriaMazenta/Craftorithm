@@ -119,6 +119,7 @@ menu:
       lore: '&7Klicken zum Umschalten. Wenn aktiviert, wird das Rezept im Rezeptbuch der Spieler automatisch freigeschaltet'
       enabled: '&aAn'
       disabled: '&cAus'
+      default: '&7Standard (<state>&7)'
     smelting:
       time: '&aSchmelzzeit: &e<time> &7(tick)'
       time_lore: '&7Klicke zum Eingeben'
@@ -146,6 +147,7 @@ menu:
       lore: '&7Klicken zum Umschalten. Wenn aktiviert, wird das Rezept im Rezeptbuch der Spieler automatisch freigeschaltet'
       enabled: '&aAn'
       disabled: '&cAus'
+      default: '&7Standard (<state>&7)'
     smelting:
       time: '&aSchmelzzeit: &e<time> &7(tick)'
       time_lore: '&7Klicke zum Eingeben'

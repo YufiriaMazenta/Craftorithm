@@ -119,6 +119,7 @@ menu:
       lore: '&7Haz clic para alternar. Al activarlo, la receta se desbloquea automáticamente en el libro de recetas de los jugadores'
       enabled: '&aActivado'
       disabled: '&cDesactivado'
+      default: '&7Predeterminado (<state>&7)'
     smelting:
       time: '&aTiempo de fundición: &e<time> &7(tick)'
       time_lore: '&7Haz clic para introducir el tiempo'
@@ -146,6 +147,7 @@ menu:
       lore: '&7Haz clic para alternar. Al activarlo, la receta se desbloquea automáticamente en el libro de recetas de los jugadores'
       enabled: '&aActivado'
       disabled: '&cDesactivado'
+      default: '&7Predeterminado (<state>&7)'
     smelting:
       time: '&aTiempo de fundición: &e<time> &7(tick)'
       time_lore: '&7Haz clic para introducir el tiempo'

@@ -48,6 +48,8 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
     private boolean resultSaveAllComponents = false;
     //是否在配方书中自动解锁该配方, 配方没写这个键时取 config.yml 的默认值
     private boolean autoDiscover;
+    //配方配置里是否已经写了 auto_discover
+    private boolean autoDiscoverExplicit;
     //用户是否点过这个开关, 没点过则保存时不改这个键
     private boolean autoDiscoverTouched;
     /**
@@ -64,6 +66,7 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
         this.recipeKey = recipeKey;
         this.recipeId = recipeId;
         BukkitConfigWrapper recipeConfig = RecipeManager.INSTANCE.getRecipeConfigWrapper(recipeKey);
+        this.autoDiscoverExplicit = recipeConfig != null && recipeConfig.config().contains(AutoDiscoverHandler.CONFIG_KEY);
         this.autoDiscover = recipeConfig == null
             ? PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value()
             : AutoDiscoverHandler.isAutoDiscoverEnabled(recipeConfig.config());
@@ -123,7 +126,8 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
                 autoDiscoverTouched = true;
             },
             Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_ENABLED,
-            Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_DISABLED
+            Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_DISABLED,
+            () -> autoDiscoverExplicit || autoDiscoverTouched ? null : Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_DEFAULT
         );
     }
 

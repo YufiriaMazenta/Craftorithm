@@ -93,7 +93,8 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
                 autoDiscoverTouched = true;
             },
             Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_ENABLED,
-            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DISABLED
+            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DISABLED,
+            () -> autoDiscoverTouched ? null : Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DEFAULT
         );
     }
 

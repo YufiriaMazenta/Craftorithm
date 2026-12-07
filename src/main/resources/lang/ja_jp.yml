@@ -119,6 +119,7 @@ menu:
       lore: '&7クリックで切り替え。有効にするとレシピブックでこのレシピが自動的に解放されます'
       enabled: '&a有効'
       disabled: '&c無効'
+      default: '&7既定（<state>&7）'
     smelting:
       time: '&a精錬時間: &e<time> &7(tick)'
       time_lore: '&7クリックで精錬時間を入力'
@@ -146,6 +147,7 @@ menu:
       lore: '&7クリックで切り替え。有効にするとレシピブックでこのレシピが自動的に解放されます'
       enabled: '&a有効'
       disabled: '&c無効'
+      default: '&7既定（<state>&7）'
     smelting:
       time: '&a精錬時間: &e<time> &7(tick)'
       time_lore: '&7クリックで精錬時間を入力'

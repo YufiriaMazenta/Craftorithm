@@ -119,6 +119,7 @@ menu:
       lore: '&7Click to toggle. When enabled, the recipe is automatically unlocked in the players'' recipe book'
       enabled: '&aEnabled'
       disabled: '&cDisabled'
+      default: '&7Default (<state>&7)'
     smelting:
       time: '&aCooking Time: &e<time> &7(ticks)'
       time_lore: '&7Click to set cooking time'
@@ -146,6 +147,7 @@ menu:
       lore: '&7Click to toggle. When enabled, the recipe is automatically unlocked in the players'' recipe book'
       enabled: '&aEnabled'
       disabled: '&cDisabled'
+      default: '&7Default (<state>&7)'
     smelting:
       time: '&aCooking Time: &e<time> &7(ticks)'
       time_lore: '&7Click to set cooking time'

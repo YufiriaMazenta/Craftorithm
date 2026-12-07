@@ -119,6 +119,7 @@ menu:
       lore: '&7Değiştirmek için tıklayın. Etkinleştirildiğinde tarif, oyuncuların tarif kitabında otomatik olarak açılır'
       enabled: '&aAçık'
       disabled: '&cKapalı'
+      default: '&7Varsayılan (<state>&7)'
     smelting:
       time: '&aEritme süresi: &e<time> &7(tick)'
       time_lore: '&7Süre girmek için tıkla'
@@ -146,6 +147,7 @@ menu:
       lore: '&7Değiştirmek için tıklayın. Etkinleştirildiğinde tarif, oyuncuların tarif kitabında otomatik olarak açılır'
       enabled: '&aAçık'
       disabled: '&cKapalı'
+      default: '&7Varsayılan (<state>&7)'
     smelting:
       time: '&aEritme süresi: &e<time> &7(tick)'
       time_lore: '&7Süre girmek için tıkla'

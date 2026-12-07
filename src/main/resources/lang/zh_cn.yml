@@ -121,6 +121,7 @@ menu:
       lore: '&7点击切换。开启后玩家会在配方书中自动解锁该配方'
       enabled: '&a开启'
       disabled: '&c关闭'
+      default: '&7默认（<state>&7）'
     smelting:
       time: '&a熔炼时间: &e<time> &7(tick)'
       time_lore: '&7点击输入熔炼时间'
@@ -148,6 +149,7 @@ menu:
       lore: '&7点击切换。开启后玩家会在配方书中自动解锁该配方'
       enabled: '&a开启'
       disabled: '&c关闭'
+      default: '&7默认（<state>&7）'
     smelting:
       time: '&a熔炼时间: &e<time> &7(tick)'
       time_lore: '&7点击输入熔炼时间'

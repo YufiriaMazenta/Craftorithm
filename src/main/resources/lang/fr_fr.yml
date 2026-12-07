@@ -119,6 +119,7 @@ menu:
       lore: '&7Cliquez pour basculer. Une fois activé, la recette est débloquée automatiquement dans le livre de recettes des joueurs'
       enabled: '&aActivé'
       disabled: '&cDésactivé'
+      default: '&7Par défaut (<state>&7)'
     smelting:
       time: '&aTemps de cuisson: &e<time> &7(tick)'
       time_lore: '&7Cliquez pour entrer le temps'
@@ -146,6 +147,7 @@ menu:
       lore: '&7Cliquez pour basculer. Une fois activé, la recette est débloquée automatiquement dans le livre de recettes des joueurs'
       enabled: '&aActivé'
       disabled: '&cDésactivé'
+      default: '&7Par défaut (<state>&7)'
     smelting:
       time: '&aTemps de cuisson: &e<time> &7(tick)'
       time_lore: '&7Cliquez pour entrer le temps'
