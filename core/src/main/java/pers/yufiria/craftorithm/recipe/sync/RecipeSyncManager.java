@@ -69,7 +69,7 @@ public enum RecipeSyncManager implements LifecycleTask, Listener {
      */
     public void onRecipesChanged() {
         NmsRecipeAccessor nmsRecipeAccessor = NmsRecipeAccessor.findImpl();
-        if (!PluginConfigs.LAZY_RECIPE_SYNC.value()) {
+        if (!PluginConfigs.RECIPE_LAZY_SYNC.value()) {
             nmsRecipeAccessor.syncRecipes();
             return;
         }

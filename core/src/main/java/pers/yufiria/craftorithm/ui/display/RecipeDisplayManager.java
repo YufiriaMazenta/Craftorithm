@@ -106,7 +106,7 @@ public enum RecipeDisplayManager implements LifecycleTask {
                 return null;
             });
         }
-        if (PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+        if (PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
             addRecipeDisplay(SimpleRecipeTypes.ANVIL, (player, recipe) -> {
                 AnvilDisplayMenu anvilDisplayMenu = new AnvilDisplayMenu(player, (AnvilRecipe) recipe);
                 anvilDisplayMenu.openMenu();

@@ -66,7 +66,7 @@ public enum RecipeTypeRegistry {
         register(SimpleRecipeTypes.VANILLA_SMITHING_TRANSFORM);
         register(SimpleRecipeTypes.VANILLA_SMITHING_TRIM);
         register(SimpleRecipeTypes.VANILLA_STONECUTTING);
-        if (PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+        if (PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
             register(SimpleRecipeTypes.ANVIL);
         }
         if (supportBrewingRecipe()) {

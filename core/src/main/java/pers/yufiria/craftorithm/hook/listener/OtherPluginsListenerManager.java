@@ -203,7 +203,7 @@ public enum OtherPluginsListenerManager implements LifecycleTask {
         handlersLists.add(BlockCookEvent.getHandlerList());
         handlersLists.add(FurnaceStartSmeltEvent.getHandlerList());
         handlersLists.add(CampfireStartEvent.getHandlerList());
-        if (CrypticLibBukkit.isPaper() && PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+        if (CrypticLibBukkit.isPaper() && PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
             handlersLists.add(PrepareAnvilEvent.getHandlerList());
         }
         if (EventUtils.hasCrafterCraftEvent) {

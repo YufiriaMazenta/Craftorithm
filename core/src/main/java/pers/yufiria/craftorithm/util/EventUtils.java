@@ -72,7 +72,7 @@ public class EventUtils {
                     case CraftingInventory craftingInventory -> recipe = craftingInventory.getRecipe();
                     case SmithingInventory smithingInventory -> recipe = smithingInventory.getRecipe();
                     case AnvilInventory anvilInventory -> {
-                        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+                        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
                             return null;
                         ItemStack base = anvilInventory.getItem(0);
                         ItemStack addition = anvilInventory.getItem(1);
@@ -93,7 +93,7 @@ public class EventUtils {
                 }
             }
             case PrepareAnvilEvent prepareAnvilEvent -> {
-                if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+                if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
                     return null;
                 ItemStack base = prepareAnvilEvent.getInventory().getItem(0);
                 ItemStack addition = prepareAnvilEvent.getInventory().getItem(1);

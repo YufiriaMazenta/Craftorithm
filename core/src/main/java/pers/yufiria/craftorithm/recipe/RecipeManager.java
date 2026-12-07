@@ -292,7 +292,7 @@ public enum RecipeManager implements LifecycleTask {
 
     private void reloadDisabledRecipes() {
         List<String> disabledRecipes = new ArrayList<>(DisabledRecipesConfig.RECIPES.value());
-        if (PluginConfigs.REMOVE_ALL_VANILLA_RECIPE.value()) {
+        if (PluginConfigs.RECIPE_REMOVE_ALL_VANILLA_RECIPES.value()) {
             //已收录的key用集合判定, 避免在不断增长的列表上做线性查找
             Set<String> knownRecipeKeys = new HashSet<>(disabledRecipes);
             for (NamespacedKey recipeKey : serverRecipeKeys) {
@@ -424,7 +424,7 @@ public enum RecipeManager implements LifecycleTask {
      * @param recipeKey 被禁用的配方Key
      */
     private void addDisabledRecipes2Config(NamespacedKey recipeKey) {
-        if (recipeKey.getNamespace().equals(NamespacedKey.MINECRAFT) && PluginConfigs.REMOVE_ALL_VANILLA_RECIPE.value())
+        if (recipeKey.getNamespace().equals(NamespacedKey.MINECRAFT) && PluginConfigs.RECIPE_REMOVE_ALL_VANILLA_RECIPES.value())
             return;
         CrypticLibBukkit.scheduler().async().submit(() -> updateDisabledRecipes(keys -> {
             String keyStr = recipeKey.toString();

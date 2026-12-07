@@ -1,7 +1,6 @@
 package pers.yufiria.craftorithm.config;
 
 import crypticlib.CrypticLib;
-import crypticlib.config.BukkitConfigWrapper;
 import crypticlib.config.ConfigHandler;
 import crypticlib.config.node.impl.bukkit.*;
 import crypticlib.util.BukkitConfigHelper;
@@ -19,20 +18,10 @@ public class PluginConfigs {
         true,
         "是否进行更新检测"
     );
-    public final static BooleanConfig REMOVE_ALL_VANILLA_RECIPE = new BooleanConfig(
-        "remove_all_vanilla_recipe",
-        false,
-        "是否卸载所有的原版配方"
-    );
     public final static BooleanConfig BSTATS = new BooleanConfig(
         "bstats",
         true,
         "是否允许插件通过bStats收集使用信息"
-    );
-    public final static BooleanConfig ENABLE_ANVIL_RECIPE = new BooleanConfig(
-        "enable_anvil_recipe",
-        true,
-        "是否启用铁砧配方"
     );
     public final static StringConfig LOG_LEVEL = new StringConfig(
         "log_level",
@@ -40,6 +29,25 @@ public class PluginConfigs {
         "插件的日志级别，默认为info，可选debug/verbose/info/warn/error/off"
     );
 
+    public final static BooleanConfig RECIPE_REMOVE_ALL_VANILLA_RECIPES = new BooleanConfig(
+        "recipe.remove_all_vanilla_recipes",
+        migrateLegacyBoolean("recipe.remove_all_vanilla_recipes", false, "remove_all_vanilla_recipe"),
+        "是否卸载所有的原版配方"
+    );
+    public final static BooleanConfig RECIPE_ENABLE_ANVIL_RECIPE = new BooleanConfig(
+        "recipe.enable_anvil_recipe",
+        migrateLegacyBoolean("recipe.enable_anvil_recipe", true, "enable_anvil_recipe"),
+        "是否启用铁砧配方"
+    );
+    public final static BooleanConfig RECIPE_LAZY_SYNC = new BooleanConfig(
+        "recipe.lazy_sync",
+        migrateLegacyBoolean("recipe.lazy_sync", false, "lazy_recipe_sync"),
+        List.of(
+            "是否将配方同步方式更换为懒同步",
+            "false: 配方变更后立即同步给所有在线玩家（默认）",
+            "true: 先标记，玩家打开工作台、熔炉或配方书时再同步"
+        )
+    );
     public final static BooleanConfig RECIPE_DEFAULT_AUTO_DISCOVER = new BooleanConfig(
         "recipe.default_auto_discover",
         false,
@@ -48,36 +56,36 @@ public class PluginConfigs {
             "配方文件里写了 auto_discover 时以配方文件为准"
         )
     );
-
-    public final static BooleanConfig SAVE_DISCOVERED_RECIPES_ENABLE = new BooleanConfig(
-        "save_discovered_recipes.enable",
-        true,
+    public final static BooleanConfig RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE = new BooleanConfig(
+        "recipe.save_discovered_recipes.enable",
+        migrateLegacyBoolean("recipe.save_discovered_recipes.enable", true, "save_discovered_recipes.enable"),
         List.of(
-            "将已解锁配方键存储到数据库",
-            "在连接同一个数据库的情况下可以跨服同步已解锁配方"
+            "是否把玩家已解锁的配方存到数据库",
+            "开启后，连接同一个数据库的多个服务器之间可以同步玩家已解锁的配方"
         )
     );
-    public final static IntConfig SAVE_DISCOVERED_RECIPES_JOIN_DISCOVER_DELAY_TICKS = new IntConfig(
-        "save_discovered_recipes.join_discover_delay_ticks",
-        migrateLegacyIntValue("recipe_discovery_sync.join_sync_delay_ticks", 20),
-        "玩家加入服务器后，等待多少tick再从数据库读取已解锁配方（建议10-40，即0.5-2秒）"
+    public final static IntConfig RECIPE_SAVE_DISCOVERED_RECIPES_JOIN_DELAY_TICKS = new IntConfig(
+        "recipe.save_discovered_recipes.join_delay_ticks",
+        migrateLegacyInt(
+            "recipe.save_discovered_recipes.join_delay_ticks",
+            20,
+            "save_discovered_recipes.join_discover_delay_ticks",
+            "recipe_discovery_sync.join_sync_delay_ticks"
+        ),
+        "玩家进服后等待多少tick再从数据库读取已解锁配方（建议10-40，即0.5-2秒）"
     );
 
-    public final static IntConfig SAVE_DISCOVERED_RECIPES_INTERVAL_TICKS = new IntConfig(
-        "save_discovered_recipes.interval_ticks",
-        migrateLegacyIntValue("recipe_discovery_sync.interval_ticks", 6000),
-        "定时保存在线玩家已解锁配方到数据库的间隔（tick），默认300秒（5分钟）"
+    public final static IntConfig RECIPE_SAVE_DISCOVERED_RECIPES_INTERVAL_TICKS = new IntConfig(
+        "recipe.save_discovered_recipes.interval_ticks",
+        migrateLegacyInt(
+            "recipe.save_discovered_recipes.interval_ticks",
+            6000,
+            "save_discovered_recipes.interval_ticks",
+            "recipe_discovery_sync.interval_ticks"
+        ),
+        "定时把在线玩家已解锁的配方存到数据库的间隔（tick），默认300秒（5分钟）"
     );
 
-    public final static BooleanConfig LAZY_RECIPE_SYNC = new BooleanConfig(
-        "lazy_recipe_sync",
-        false,
-        List.of(
-            "是否将配方同步方式更换为懒同步",
-            "false: 配方变更后立即同步给所有在线玩家（默认）",
-            "true: 先标记，玩家打开工作台、熔炉或配方书时再同步"
-        )
-    );
     public final static ConfigSectionListConfig INGREDIENT_RESTRICTION_RULES = new ConfigSectionListConfig(
         "ingredient.restriction_rules",
         migrateLegacyIngredientRestriction(),
@@ -90,7 +98,7 @@ public class PluginConfigs {
 
     public final static IntConfig INGREDIENT_USE_SET_THRESHOLD = new IntConfig(
         "ingredient.use_set_threshold",
-        migrateLegacyIntValue("ingredient_use_set_threshold", 8),
+        migrateLegacyInt("ingredient.use_set_threshold", 8, "ingredient_use_set_threshold"),
         "配方材料数量超过此阈值时使用 Set 替代 List 进行匹配，提升大量材料时的查找性能"
     );
 
@@ -179,14 +187,76 @@ public class PluginConfigs {
     public static final StringConfig ITEM_GROUP_ITEM_LORE_END = new StringConfig("item_group_item.lore.end", "&7...");
     public static final IntConfig ITEM_GROUP_ITEM_LORE_MAX_SIZE = new IntConfig("item_group_item.lore.max_size", 5);
 
+    private static YamlConfiguration config() {
+        return Craftorithm.instance().getConfigWrapperOrCreate("config.yml").config();
+    }
+
+    /**
+     * 迁移布尔配置键
+     * 旧键按从新到旧列出, 取第一个存在且类型正确的值作为新键的默认值
+     * 新键已存在时不采用旧值, 只清理旧键
+     */
+    private static boolean migrateLegacyBoolean(String newKey, boolean def, String... oldKeys) {
+        YamlConfiguration config = config();
+        boolean value = def;
+        boolean resolved = config.contains(newKey);
+        for (String oldKey : oldKeys) {
+            if (!config.contains(oldKey)) {
+                continue;
+            }
+            if (!resolved && config.isBoolean(oldKey)) {
+                value = config.getBoolean(oldKey);
+                resolved = true;
+            }
+            removeLegacyKey(config, oldKey);
+        }
+        return value;
+    }
+
+    /**
+     * 迁移整数配置键, 规则同 {@link #migrateLegacyBoolean}
+     */
+    private static int migrateLegacyInt(String newKey, int def, String... oldKeys) {
+        YamlConfiguration config = config();
+        int value = def;
+        boolean resolved = config.contains(newKey);
+        for (String oldKey : oldKeys) {
+            if (!config.contains(oldKey)) {
+                continue;
+            }
+            if (!resolved && config.isInt(oldKey)) {
+                value = config.getInt(oldKey);
+                resolved = true;
+            }
+            removeLegacyKey(config, oldKey);
+        }
+        return value;
+    }
+
+    /**
+     * 清理旧配置键
+     * 旧键清空后留下的空配置节一并删掉, 避免配置文件里残留空分组
+     */
+    private static void removeLegacyKey(YamlConfiguration config, String oldKey) {
+        config.set(oldKey, null);
+        int lastDot = oldKey.lastIndexOf('.');
+        if (lastDot <= 0) {
+            return;
+        }
+        String parentKey = oldKey.substring(0, lastDot);
+        ConfigurationSection parent = config.getConfigurationSection(parentKey);
+        if (parent != null && parent.getKeys(false).isEmpty()) {
+            config.set(parentKey, null);
+        }
+    }
+
     private static boolean migrateIngredientMatchMode() {
-        BukkitConfigWrapper configWrapper = Craftorithm.instance().getConfigWrapperOrCreate("config.yml");
-        YamlConfiguration config = configWrapper.config();
+        YamlConfiguration config = config();
         if (!config.contains("ingredient_match_mode")) {
             return false;
         }
         boolean tryAllPossibleItemId = "all".equalsIgnoreCase(config.getString("ingredient_match_mode", "first"));
-        config.set("ingredient_match_mode", null);
+        removeLegacyKey(config, "ingredient_match_mode");
         return tryAllPossibleItemId;
     }
 
@@ -195,8 +265,7 @@ public class PluginConfigs {
         String oldKeyLoreRules = "blocked_crafting_lore_rules";
         String oldKeyRestrictionRules = "ingredient_restriction_rules";
         String newKey = "ingredient.restriction_rules";
-        BukkitConfigWrapper configWrapper = Craftorithm.instance().getConfigWrapperOrCreate("config.yml");
-        YamlConfiguration config = configWrapper.config();
+        YamlConfiguration config = config();
 
         boolean hasCannotCraft = config.contains(oldKeyCannotCraft);
         boolean hasLoreRules = config.contains(oldKeyLoreRules);
@@ -270,9 +339,9 @@ public class PluginConfigs {
             return migratedRules;
         } finally {
             if (migrationCompleted) {
-                config.set(oldKeyCannotCraft, null);
-                config.set(oldKeyLoreRules, null);
-                config.set(oldKeyRestrictionRules, null);
+                removeLegacyKey(config, oldKeyCannotCraft);
+                removeLegacyKey(config, oldKeyLoreRules);
+                removeLegacyKey(config, oldKeyRestrictionRules);
             }
         }
     }
@@ -292,20 +361,8 @@ public class PluginConfigs {
         };
     }
 
-    private static int migrateLegacyIntValue(String oldKey, int def) {
-        BukkitConfigWrapper configWrapper = Craftorithm.instance().getConfigWrapperOrCreate("config.yml");
-        YamlConfiguration config = configWrapper.config();
-        if (config.isInt(oldKey)) {
-            int value = config.getInt(oldKey, def);
-            config.set(oldKey, null);
-            return value;
-        }
-        return def;
-    }
-
     private static String migrateLegacyLogLevel() {
-        BukkitConfigWrapper configWrapper = Craftorithm.instance().getConfigWrapperOrCreate("config.yml");
-        YamlConfiguration config = configWrapper.config();
+        YamlConfiguration config = config();
         try {
             if (config.getBoolean("debug", false)) {
                 return "debug";
@@ -313,7 +370,9 @@ public class PluginConfigs {
                 return "info";
             }
         } finally {
-            config.set("debug", null);
+            if (config.contains("debug")) {
+                removeLegacyKey(config, "debug");
+            }
         }
     }
 

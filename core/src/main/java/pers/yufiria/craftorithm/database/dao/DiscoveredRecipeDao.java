@@ -193,13 +193,13 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
     public void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
         switch (lifecyclePhase) {
             case RELOAD -> {
-                if (PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
+                if (PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
                     initTable();
                     startPeriodicSaveTask();
                 }
             }
             case DISABLE -> {
-                if (PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
+                if (PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
                     try {
                         saveAllOnlinePlayersData();
                     } catch (Exception e) {
@@ -212,14 +212,14 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
     }
 
     private void startPeriodicSaveTask() {
-        int intervalTicks = PluginConfigs.SAVE_DISCOVERED_RECIPES_INTERVAL_TICKS.value();
+        int intervalTicks = PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_INTERVAL_TICKS.value();
         if (periodSaveTask != null) {
             periodSaveTask.cancel();
         }
         periodSaveTask = new CrypticLibRunnable() {
             @Override
             public void run() {
-                if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
+                if (!PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
                 try {
                     saveAllOnlinePlayersData();
                 } catch (Exception e) {

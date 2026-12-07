@@ -94,7 +94,7 @@ public enum RecipeEditorManager implements LifecycleTask {
             });
         }
 
-        if (PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+        if (PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
             registerEditor(SimpleRecipeTypes.ANVIL, (player, recipeKey, recipe) -> {
                 AnvilEditor editor = new AnvilEditor(player, recipeKey, (AnvilRecipe) recipe);
                 editor.openMenu();

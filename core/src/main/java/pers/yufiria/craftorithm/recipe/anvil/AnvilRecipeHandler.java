@@ -45,19 +45,19 @@ public enum AnvilRecipeHandler implements Listener {
     private final Map<NamespacedKey, AnvilRecipe> anvilRecipes = new ConcurrentHashMap<>();
 
     public boolean registerAnvilRecipe(final AnvilRecipe anvilRecipe) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
             throw new UnsupportedOperationException("AnvilRecipe is not enabled");
         return anvilRecipes.putIfAbsent(anvilRecipe.getKey(), anvilRecipe) == null;
     }
 
     public boolean unregisterAnvilRecipe(final NamespacedKey recipeKey) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
             throw new UnsupportedOperationException("AnvilRecipe is not enabled");
         return anvilRecipes.remove(recipeKey) != null;
     }
 
     public AnvilRecipe getAnvilRecipe(final NamespacedKey recipeKey) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
             return null;
         }
         return anvilRecipes.get(recipeKey);
@@ -65,7 +65,7 @@ public enum AnvilRecipeHandler implements Listener {
 
     @Nullable
     public AnvilRecipe matchAnvilRecipe(ItemStack base, ItemStack addition, World world) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value()) {
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
             return null;
         }
         if (ItemHelper.isAir(base) || ItemHelper.isAir(addition)) {
@@ -86,7 +86,7 @@ public enum AnvilRecipeHandler implements Listener {
     @SuppressWarnings("removal")
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPrepareAnvil(PrepareAnvilEvent event) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
             return;
 
         Optional<Player> playerOpt = EventUtils.getViewer(event);
@@ -148,7 +148,7 @@ public enum AnvilRecipeHandler implements Listener {
     @SuppressWarnings({"removal"})
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClickAnvilResult(InventoryClickEvent event) {
-        if (!PluginConfigs.ENABLE_ANVIL_RECIPE.value())
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
             return;
         if (!(event.getInventory() instanceof AnvilInventory anvilInventory))
             return;

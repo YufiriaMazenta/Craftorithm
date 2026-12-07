@@ -26,11 +26,11 @@ public enum DiscoveredRecipesDataHandler implements Listener {
 
     @EventHandler
     public void discoverRecipesOnJoin(PlayerJoinEvent event) {
-        if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
+        if (!PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
 
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
-        int delayTicks = PluginConfigs.SAVE_DISCOVERED_RECIPES_JOIN_DISCOVER_DELAY_TICKS.value();
+        int delayTicks = PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_JOIN_DELAY_TICKS.value();
 
         CrypticLibBukkit.scheduler().entity(player).submitLater(() -> {
             try {
@@ -81,7 +81,7 @@ public enum DiscoveredRecipesDataHandler implements Listener {
 
     @EventHandler
     public void saveDiscoveredRecipesOnQuit(PlayerQuitEvent event) {
-        if (!PluginConfigs.SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
+        if (!PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) return;
 
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
