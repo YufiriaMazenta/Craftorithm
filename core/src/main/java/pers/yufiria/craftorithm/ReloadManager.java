@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.api.event.CraftorithmReloadDoneEvent;
 import pers.yufiria.craftorithm.config.Languages;
+import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.util.LangUtils;
 
@@ -72,7 +73,7 @@ public enum ReloadManager {
                 }
             }
         };
-        reloadTimeoutCallback.submitAsyncLater(600);
+        reloadTimeoutCallback.submitAsyncLater(20L * PluginConfigs.RELOAD_TIMEOUT_SECONDS.value());
     }
 
     /**

@@ -29,6 +29,12 @@ public class PluginConfigs {
         "插件的日志级别，默认为info，可选debug/verbose/info/warn/error/off"
     );
 
+    public final static IntConfig RELOAD_TIMEOUT_SECONDS = new IntConfig(
+        "reload_timeout_seconds",
+        60,
+        "插件重载的超时设置，用于在插件因为某些特殊原导致重载被中断的情况下还能恢复可重载状态，默认60秒"
+    );
+
     public final static BooleanConfig RECIPE_REMOVE_ALL_VANILLA_RECIPES = new BooleanConfig(
         "recipe.remove_all_vanilla_recipes",
         migrateLegacyBoolean("recipe.remove_all_vanilla_recipes", false, "remove_all_vanilla_recipe"),
