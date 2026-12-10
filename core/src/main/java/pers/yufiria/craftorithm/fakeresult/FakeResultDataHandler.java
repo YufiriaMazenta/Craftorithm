@@ -10,17 +10,19 @@ import crypticlib.listener.EventListener;
 import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
@@ -44,23 +46,18 @@ public enum FakeResultDataHandler implements Listener, LifecycleTask {
 
     INSTANCE;
 
+    private static final String FAKE_RESULT_PREVIEW_CONFIG_KEY = "fake_result_preview";
+
     private final Map<NamespacedKey, ItemStack> recipeFakeResultMap = new ConcurrentHashMap<>();
     private final Map<UUID, CacheRecipeData> playerPreparingRecipe = new ConcurrentHashMap<>();
     private volatile boolean supportFakeResult = false;
 
     @EventHandler
     public void loadFakeResultConfig(RecipeRegisterEvent event) {
-        if (event.isCancelled()) {
-            return;
-        }
-        if (!supportFakeResult) {
+        if (event.isCancelled() || !supportFakeResult) {
             return;
         }
         YamlConfiguration recipeConfig = event.recipeConfig();
-        String FAKE_RESULT_PREVIEW_CONFIG_KEY = "fake_result_preview";
-        if (!recipeConfig.contains(FAKE_RESULT_PREVIEW_CONFIG_KEY)) {
-            return;
-        }
         if (!recipeConfig.isString(FAKE_RESULT_PREVIEW_CONFIG_KEY)) {
             return;
         }
@@ -79,85 +76,69 @@ public enum FakeResultDataHandler implements Listener, LifecycleTask {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void refreshCraftingRecipeCache(PrepareItemCraftEvent event) {
-        if (!supportFakeResult) {
-            return;
-        }
-        UUID playerId = EventUtils.getViewer(event).map(HumanEntity::getUniqueId).orElse(null);
-        if (playerId == null) return;
-        if (ItemHelper.isAir(event.getInventory().getResult())) {
-            //当玩家预览配方为null时，去除缓存
-            playerPreparingRecipe.remove(playerId);
-            return;
-        }
-        Recipe recipe = event.getRecipe();
-        if (recipe == null) {
-            //当玩家预览配方为null时，去除缓存
-            playerPreparingRecipe.remove(playerId);
-            return;
-        }
-        NamespacedKey recipeKey = RecipeManager.INSTANCE.getRecipeKey(recipe);
-        if (recipeKey == null) {
-            //当玩家预览配方为null时，去除缓存
-            playerPreparingRecipe.remove(playerId);
-            return;
-        }
-        playerPreparingRecipe.put(playerId, new CacheRecipeData(
-            recipeKey,
-            0
-        ));
+        refreshPreviewCache(event, event.getRecipe(), event.getInventory().getResult(), 0);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void refreshSmithingRecipeCache(PrepareSmithingEvent event) {
+        refreshPreviewCache(event, event.getInventory().getRecipe(), event.getInventory().getResult(), 3);
+    }
+
+    private void refreshPreviewCache(InventoryEvent event, @Nullable Recipe recipe, @Nullable ItemStack result, int resultSlot) {
         if (!supportFakeResult) {
             return;
         }
-        UUID playerId = EventUtils.getViewer(event).map(HumanEntity::getUniqueId).orElse(null);
-        if (playerId == null) return;
-        if (ItemHelper.isAir(event.getInventory().getResult())) {
-            //当玩家预览配方为null时，去除缓存
-            playerPreparingRecipe.remove(playerId);
+        if (recipeFakeResultMap.isEmpty() && playerPreparingRecipe.isEmpty()) {
             return;
         }
-        Recipe recipe = event.getInventory().getRecipe();
-        if (recipe == null) {
-            //当玩家预览配方为null时，去除缓存
-            playerPreparingRecipe.remove(playerId);
+        Player viewer = EventUtils.getViewer(event).orElse(null);
+        if (viewer == null) {
+            return;
+        }
+        UUID playerId = viewer.getUniqueId();
+        if (ItemHelper.isAir(result) || recipe == null) {
+            if (!playerPreparingRecipe.isEmpty()) {
+                playerPreparingRecipe.remove(playerId);
+            }
             return;
         }
         NamespacedKey recipeKey = RecipeManager.INSTANCE.getRecipeKey(recipe);
-        if (recipeKey == null) {
-            //当玩家预览配方为null时，去除缓存
-            playerPreparingRecipe.remove(playerId);
+        if (recipeKey == null || !recipeFakeResultMap.containsKey(recipeKey)) {
+            // 只有真正配置了伪结果的配方才需要写入缓存，避免普通配方在发包线程触发额外查表
+            if (!playerPreparingRecipe.isEmpty()) {
+                playerPreparingRecipe.remove(playerId);
+            }
             return;
         }
-        playerPreparingRecipe.put(playerId, new CacheRecipeData(
-            recipeKey,
-            3
-        ));
+        playerPreparingRecipe.put(playerId, new CacheRecipeData(recipeKey, resultSlot));
     }
 
-    public void updateAnvilPreview(UUID playerId, NamespacedKey recipeKey) {
+    public void updateAnvilPreview(UUID playerId, @Nullable NamespacedKey recipeKey) {
         if (recipeKey != null && recipeFakeResultMap.containsKey(recipeKey)) {
             playerPreparingRecipe.put(playerId, new CacheRecipeData(recipeKey, 2));
-        } else {
+        } else if (!playerPreparingRecipe.isEmpty()) {
             playerPreparingRecipe.remove(playerId);
         }
     }
 
     public void removeRecipe(NamespacedKey key) {
-        recipeFakeResultMap.remove(key);
-        playerPreparingRecipe.entrySet().removeIf(entry -> entry.getValue().recipeKey().equals(key));
+        if (recipeFakeResultMap.remove(key) != null && !playerPreparingRecipe.isEmpty()) {
+            playerPreparingRecipe.entrySet().removeIf(entry -> entry.getValue().recipeKey().equals(key));
+        }
     }
 
     @EventHandler
     public void onPlayerCloseInvClearCache(InventoryCloseEvent event) {
-        playerPreparingRecipe.remove(event.getPlayer().getUniqueId());
+        if (!playerPreparingRecipe.isEmpty()) {
+            playerPreparingRecipe.remove(event.getPlayer().getUniqueId());
+        }
     }
 
     @EventHandler
     public void onPlayerQuitClearCache(PlayerQuitEvent event) {
-        playerPreparingRecipe.remove(event.getPlayer().getUniqueId());
+        if (!playerPreparingRecipe.isEmpty()) {
+            playerPreparingRecipe.remove(event.getPlayer().getUniqueId());
+        }
     }
 
     public Optional<ItemStack> getRecipeFakeResult(NamespacedKey recipeKey) {
@@ -169,14 +150,25 @@ public enum FakeResultDataHandler implements Listener, LifecycleTask {
         return Optional.of(fakeResult.clone());
     }
 
+    /**
+     * 零分配直取伪结果模板（不克隆、不装箱 Optional），供只读数据包监听器在 Netty 线程调用。
+     * 调用方不得修改返回的 {@link ItemStack}。
+     */
+    public @Nullable ItemStack getRecipeFakeResultOrNull(NamespacedKey recipeKey) {
+        if (recipeFakeResultMap.isEmpty()) {
+            return null;
+        }
+        return recipeFakeResultMap.get(recipeKey);
+    }
+
     public boolean hasFakeResult(NamespacedKey recipeKey) {
-        return recipeFakeResultMap.containsKey(recipeKey);
+        return !recipeFakeResultMap.isEmpty() && recipeFakeResultMap.containsKey(recipeKey);
     }
 
     @Override
     public void onLifecycle(CrypticLibPlugin plugin, LifecyclePhase lifeCycle) {
         this.recipeFakeResultMap.clear();
-        playerPreparingRecipe.clear();
+        this.playerPreparingRecipe.clear();
     }
 
     public boolean supportFakeResult() {
@@ -188,7 +180,17 @@ public enum FakeResultDataHandler implements Listener, LifecycleTask {
     }
 
     public Optional<CacheRecipeData> getPlayerPreparingRecipe(UUID playerId) {
-        return Optional.ofNullable(playerPreparingRecipe.get(playerId));
+        return Optional.ofNullable(getPlayerPreparingRecipeOrNull(playerId));
+    }
+
+    /**
+     * 零分配直取玩家当前伪结果缓存（不装箱 Optional），供 Netty 线程调用。
+     */
+    public @Nullable CacheRecipeData getPlayerPreparingRecipeOrNull(UUID playerId) {
+        if (playerPreparingRecipe.isEmpty()) {
+            return null;
+        }
+        return playerPreparingRecipe.get(playerId);
     }
 
     public record CacheRecipeData(

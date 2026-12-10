@@ -8,8 +8,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Recipe;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -131,6 +133,16 @@ public interface NmsRecipeAccessor {
         for (Player player : Bukkit.getOnlinePlayers()) {
             syncRecipes(player);
         }
+    }
+
+    /**
+     * 直接从服务端 NMS 配方表读取所有已注册配方的 key，避免 {@link Bukkit#recipeIterator()}
+     * 逐条物化上千个 Bukkit {@link Recipe} 包装对象。
+     *
+     * @return 全部服务器配方 key 集合；返回 null 时调用方回退到 {@link Bukkit#recipeIterator()}
+     */
+    default @Nullable Set<NamespacedKey> getAllServerRecipeKeys() {
+        return null;
     }
 
     enum RegisterResult {

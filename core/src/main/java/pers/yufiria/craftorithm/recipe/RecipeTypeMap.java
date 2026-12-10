@@ -1,29 +1,30 @@
 package pers.yufiria.craftorithm.recipe;
 
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BiConsumer;
 
 /**
- * 专门用于存储RecipeType相关的map, 使用{@link RecipeType#typeId()}作为识别方式, 比HashMap性能更好且线程安全
+ * 专门用于存储RecipeType相关的map, 使用{@link RecipeType#typeId()}作为数组索引。
+ * 读操作完全无锁（单次 volatile 数组读取），写操作串行化并维护活跃槽位 bitset 以实现 O(活跃数) 遍历。
  */
 public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
 
     private static final int MAX_ID = 256;
+    private static final int CAPACITY = MAX_ID + 1;
+    private static final int WORD_COUNT = (CAPACITY + 63) >>> 6; // 5 longs cover [0, 319]
     private static final Object NULL_VALUE = new Object();
 
-    // 存储键对象 (类型为 K)
-    private final Object[] keys = new Object[MAX_ID + 1];
-    // 存储值对象 (实际值或 NULL_VALUE)
-    private final Object[] table = new Object[MAX_ID + 1];
-    private final ReentrantLock[] locks = new ReentrantLock[MAX_ID + 1];
-    private final AtomicInteger size = new AtomicInteger(0);
+    private final AtomicReferenceArray<Object> keys = new AtomicReferenceArray<>(CAPACITY);
+    private final AtomicReferenceArray<Object> table = new AtomicReferenceArray<>(CAPACITY);
+    private final AtomicLongArray occupiedWords = new AtomicLongArray(WORD_COUNT);
+    private final Object writeLock = new Object();
+    private volatile int size = 0;
 
-    public RecipeTypeMap() {
-        for (int i = 0; i < locks.length; i++) {
-            locks[i] = new ReentrantLock();
-        }
-    }
+    private final Set<K> keySetView = new KeySetView();
+    private final Collection<V> valuesView = new ValuesView();
+    private final Set<Entry<K, V>> entrySetView = new EntrySetView();
 
     private void validateId(int typeId) {
         if (typeId < 0 || typeId > MAX_ID) {
@@ -33,40 +34,41 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
 
     @Override
     public int size() {
-        return size.get();
+        return size;
     }
 
     @Override
     public boolean isEmpty() {
-        return size.get() == 0;
+        return size == 0;
     }
 
     @Override
     public boolean containsKey(Object key) {
-        if (!(key instanceof RecipeType)) return false;
-        int typeId = ((RecipeType) key).typeId();
-        if (typeId < 0 || typeId > MAX_ID) return false;
-        ReentrantLock lock = locks[typeId];
-        lock.lock();
-        try {
-            return keys[typeId] != null;
-        } finally {
-            lock.unlock();
+        if (!(key instanceof RecipeType recipeType)) {
+            return false;
         }
+        int typeId = recipeType.typeId();
+        if (typeId < 0 || typeId > MAX_ID) {
+            return false;
+        }
+        return keys.get(typeId) != null;
     }
 
     @Override
     public boolean containsValue(Object value) {
+        if (size == 0) {
+            return false;
+        }
         Object target = (value == null) ? NULL_VALUE : value;
-        for (int i = 0; i <= MAX_ID; i++) {
-            ReentrantLock lock = locks[i];
-            lock.lock();
-            try {
-                if (Objects.equals(table[i], target)) {
+        for (int w = 0; w < WORD_COUNT; w++) {
+            long word = occupiedWords.get(w);
+            while (word != 0L) {
+                int bit = Long.numberOfTrailingZeros(word);
+                int idx = (w << 6) + bit;
+                if (idx <= MAX_ID && Objects.equals(table.get(idx), target)) {
                     return true;
                 }
-            } finally {
-                lock.unlock();
+                word &= (word - 1L);
             }
         }
         return false;
@@ -75,17 +77,15 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
     @Override
     @SuppressWarnings("unchecked")
     public V get(Object key) {
-        if (!(key instanceof RecipeType)) return null;
-        int typeId = ((RecipeType) key).typeId();
-        if (typeId < 0 || typeId > MAX_ID) return null;
-        ReentrantLock lock = locks[typeId];
-        lock.lock();
-        try {
-            Object value = table[typeId];
-            return (value == NULL_VALUE) ? null : (V) value;
-        } finally {
-            lock.unlock();
+        if (!(key instanceof RecipeType recipeType)) {
+            return null;
         }
+        int typeId = recipeType.typeId();
+        if (typeId < 0 || typeId > MAX_ID) {
+            return null;
+        }
+        Object value = table.get(typeId);
+        return (value == NULL_VALUE) ? null : (V) value;
     }
 
     @Override
@@ -93,40 +93,47 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
     public V put(K key, V value) {
         int typeId = key.typeId();
         validateId(typeId);
-        ReentrantLock lock = locks[typeId];
-        lock.lock();
-        try {
-            Object oldValue = table[typeId];
-            Object newValue = (value == null) ? NULL_VALUE : value;
-            if (keys[typeId] == null) {          // 原本不存在该键
-                size.incrementAndGet();
+        Object newValue = (value == null) ? NULL_VALUE : value;
+        synchronized (writeLock) {
+            Object oldValue = table.get(typeId);
+            boolean existed = keys.get(typeId) != null;
+            // 先写值再写键和位图，保证无锁读者见到键存在时值已发布
+            table.set(typeId, newValue);
+            keys.set(typeId, key);
+            if (!existed) {
+                int w = typeId >>> 6;
+                occupiedWords.set(w, occupiedWords.get(w) | (1L << (typeId & 63)));
+                size = size + 1;
             }
-            keys[typeId] = key;                  // 存储原始键对象
-            table[typeId] = newValue;
             return (oldValue == NULL_VALUE) ? null : (V) oldValue;
-        } finally {
-            lock.unlock();
         }
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public V remove(Object key) {
-        if (!(key instanceof RecipeType)) return null;
-        int typeId = ((RecipeType) key).typeId();
-        if (typeId < 0 || typeId > MAX_ID) return null;
-        ReentrantLock lock = locks[typeId];
-        lock.lock();
-        try {
-            Object oldValue = table[typeId];
-            if (keys[typeId] != null) {
-                keys[typeId] = null;
-                table[typeId] = null;
-                size.decrementAndGet();
+        if (!(key instanceof RecipeType recipeType)) {
+            return null;
+        }
+        int typeId = recipeType.typeId();
+        if (typeId < 0 || typeId > MAX_ID) {
+            return null;
+        }
+        return removeByIndex(typeId);
+    }
+
+    @SuppressWarnings("unchecked")
+    private V removeByIndex(int typeId) {
+        synchronized (writeLock) {
+            Object oldValue = table.get(typeId);
+            if (keys.get(typeId) != null) {
+                int w = typeId >>> 6;
+                occupiedWords.set(w, occupiedWords.get(w) & ~(1L << (typeId & 63)));
+                keys.set(typeId, null);
+                table.set(typeId, null);
+                size = size - 1;
             }
             return (oldValue == NULL_VALUE) ? null : (V) oldValue;
-        } finally {
-            lock.unlock();
         }
     }
 
@@ -137,18 +144,69 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
 
     @Override
     public void clear() {
-        for (int i = 0; i <= MAX_ID; i++) {
-            ReentrantLock lock = locks[i];
-            lock.lock();
-            try {
-                if (keys[i] != null) {
-                    keys[i] = null;
-                    table[i] = null;
-                    size.decrementAndGet();
-                }
-            } finally {
-                lock.unlock();
+        synchronized (writeLock) {
+            if (size == 0) {
+                return;
             }
+            for (int w = 0; w < WORD_COUNT; w++) {
+                long word = occupiedWords.get(w);
+                if (word == 0L) {
+                    continue;
+                }
+                occupiedWords.set(w, 0L);
+                while (word != 0L) {
+                    int bit = Long.numberOfTrailingZeros(word);
+                    int idx = (w << 6) + bit;
+                    if (idx <= MAX_ID) {
+                        keys.set(idx, null);
+                        table.set(idx, null);
+                    }
+                    word &= (word - 1L);
+                }
+            }
+            size = 0;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public void forEach(BiConsumer<? super K, ? super V> action) {
+        Objects.requireNonNull(action);
+        if (size == 0) {
+            return;
+        }
+        for (int w = 0; w < WORD_COUNT; w++) {
+            long word = occupiedWords.get(w);
+            while (word != 0L) {
+                int bit = Long.numberOfTrailingZeros(word);
+                int idx = (w << 6) + bit;
+                if (idx <= MAX_ID) {
+                    Object k = keys.get(idx);
+                    if (k != null) {
+                        Object v = table.get(idx);
+                        action.accept((K) k, v == NULL_VALUE ? null : (V) v);
+                    }
+                }
+                word &= (word - 1L);
+            }
+        }
+    }
+
+    private int nextOccupiedIndex(int fromIndex) {
+        if (fromIndex > MAX_ID) {
+            return -1;
+        }
+        int w = fromIndex >>> 6;
+        long word = occupiedWords.get(w) & (~0L << (fromIndex & 63));
+        while (true) {
+            if (word != 0L) {
+                int idx = (w << 6) + Long.numberOfTrailingZeros(word);
+                return idx <= MAX_ID ? idx : -1;
+            }
+            if (++w >= WORD_COUNT) {
+                return -1;
+            }
+            word = occupiedWords.get(w);
         }
     }
 
@@ -156,237 +214,183 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
 
     @Override
     public Set<K> keySet() {
-        return new AbstractSet<>() {
-            @Override
-            public Iterator<K> iterator() {
-                return new KeyIterator();
-            }
-
-            @Override
-            public int size() {
-                return RecipeTypeMap.this.size();
-            }
-
-            @Override
-            public boolean contains(Object o) {
-                return containsKey(o);
-            }
-
-            @Override
-            public boolean remove(Object o) {
-                return RecipeTypeMap.this.remove(o) != null;
-            }
-
-            @Override
-            public void clear() {
-                RecipeTypeMap.this.clear();
-            }
-        };
+        return keySetView;
     }
 
     @Override
     public Collection<V> values() {
-        return new AbstractCollection<>() {
-            @Override
-            public Iterator<V> iterator() {
-                return new ValuesIterator();
-            }
-
-            @Override
-            public int size() {
-                return RecipeTypeMap.this.size();
-            }
-
-            @Override
-            public boolean contains(Object o) {
-                return containsValue(o);
-            }
-
-            @Override
-            public void clear() {
-                RecipeTypeMap.this.clear();
-            }
-        };
+        return valuesView;
     }
 
     @Override
     public Set<Entry<K, V>> entrySet() {
-        return new AbstractSet<>() {
-            @Override
-            public Iterator<Entry<K, V>> iterator() {
-                return new EntryIterator();
-            }
+        return entrySetView;
+    }
 
-            @Override
-            public int size() {
-                return RecipeTypeMap.this.size();
-            }
+    private final class KeySetView extends AbstractSet<K> {
+        @Override
+        public Iterator<K> iterator() {
+            return new KeyIterator();
+        }
 
-            @Override
-            public boolean contains(Object o) {
-                if (!(o instanceof Entry)) return false;
-                Entry<?, ?> e = (Entry<?, ?>) o;
-                Object value = get(e.getKey());
-                return Objects.equals(value, e.getValue());
-            }
+        @Override
+        public int size() {
+            return RecipeTypeMap.this.size();
+        }
 
-            @Override
-            public boolean remove(Object o) {
-                if (o instanceof Entry) {
-                    Entry<?, ?> e = (Entry<?, ?>) o;
-                    Object value = get(e.getKey());
-                    if (Objects.equals(value, e.getValue())) {
-                        RecipeTypeMap.this.remove(e.getKey());
-                        return true;
-                    }
-                }
+        @Override
+        public boolean contains(Object o) {
+            return containsKey(o);
+        }
+
+        @Override
+        public boolean remove(Object o) {
+            return RecipeTypeMap.this.remove(o) != null;
+        }
+
+        @Override
+        public void clear() {
+            RecipeTypeMap.this.clear();
+        }
+    }
+
+    private final class ValuesView extends AbstractCollection<V> {
+        @Override
+        public Iterator<V> iterator() {
+            return new ValuesIterator();
+        }
+
+        @Override
+        public int size() {
+            return RecipeTypeMap.this.size();
+        }
+
+        @Override
+        public boolean contains(Object o) {
+            return containsValue(o);
+        }
+
+        @Override
+        public void clear() {
+            RecipeTypeMap.this.clear();
+        }
+    }
+
+    private final class EntrySetView extends AbstractSet<Entry<K, V>> {
+        @Override
+        public Iterator<Entry<K, V>> iterator() {
+            return new EntryIterator();
+        }
+
+        @Override
+        public int size() {
+            return RecipeTypeMap.this.size();
+        }
+
+        @Override
+        public boolean contains(Object o) {
+            if (!(o instanceof Entry<?, ?> e)) {
                 return false;
             }
-
-            @Override
-            public void clear() {
-                RecipeTypeMap.this.clear();
+            if (!containsKey(e.getKey())) {
+                return false;
             }
-        };
+            return Objects.equals(get(e.getKey()), e.getValue());
+        }
+
+        @Override
+        public boolean remove(Object o) {
+            if (o instanceof Entry<?, ?> e && containsKey(e.getKey()) && Objects.equals(get(e.getKey()), e.getValue())) {
+                RecipeTypeMap.this.remove(e.getKey());
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public void clear() {
+            RecipeTypeMap.this.clear();
+        }
     }
 
     // ==================== 迭代器实现 ====================
 
-    /**
-     * 键迭代器：基于 keys 数组，返回原始键对象
-     */
-    private class KeyIterator implements Iterator<K> {
-        private int cursor = 0;      // 下一个要检查的位置
-        private int nextIndex = -1;  // 找到的下一个有效索引
-        private int lastRet = -1;
+    private abstract class BaseSlotIterator<T> implements Iterator<T> {
+        private int cursor = 0;
+        protected int nextIndex = -1;
+        protected int lastRet = -1;
 
         @Override
         public boolean hasNext() {
-            if (nextIndex != -1) return true;
-            for (int i = cursor; i <= MAX_ID; i++) {
-                ReentrantLock lock = locks[i];
-                lock.lock();
-                try {
-                    if (keys[i] != null) {
-                        nextIndex = i;
-                        cursor = i + 1;
-                        return true;
-                    }
-                } finally {
-                    lock.unlock();
+            if (nextIndex != -1) {
+                return true;
+            }
+            while (cursor <= MAX_ID) {
+                int idx = nextOccupiedIndex(cursor);
+                if (idx == -1) {
+                    cursor = MAX_ID + 1;
+                    return false;
+                }
+                cursor = idx + 1;
+                if (keys.get(idx) != null) {
+                    nextIndex = idx;
+                    return true;
                 }
             }
             return false;
         }
 
+        @Override
+        public void remove() {
+            if (lastRet == -1) {
+                throw new IllegalStateException();
+            }
+            removeByIndex(lastRet);
+            lastRet = -1;
+        }
+    }
+
+    private final class KeyIterator extends BaseSlotIterator<K> {
         @Override
         @SuppressWarnings("unchecked")
         public K next() {
-            if (!hasNext()) throw new NoSuchElementException();
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
             lastRet = nextIndex;
             nextIndex = -1;
-            return (K) keys[lastRet];
-        }
-
-        @Override
-        public void remove() {
-            if (lastRet == -1) throw new IllegalStateException();
-            RecipeTypeMap.this.remove(keys[lastRet]);
-            lastRet = -1;
+            return (K) keys.get(lastRet);
         }
     }
 
-    /**
-     * 值迭代器：基于 table 数组，正确处理 NULL_VALUE
-     */
-    private class ValuesIterator implements Iterator<V> {
-        private int cursor = 0;
-        private int nextIndex = -1;
-        private int lastRet = -1;
-
-        @Override
-        public boolean hasNext() {
-            if (nextIndex != -1) return true;
-            for (int i = cursor; i <= MAX_ID; i++) {
-                ReentrantLock lock = locks[i];
-                lock.lock();
-                try {
-                    if (table[i] != null) {
-                        nextIndex = i;
-                        cursor = i + 1;
-                        return true;
-                    }
-                } finally {
-                    lock.unlock();
-                }
-            }
-            return false;
-        }
-
+    private final class ValuesIterator extends BaseSlotIterator<V> {
         @Override
         @SuppressWarnings("unchecked")
         public V next() {
-            if (!hasNext()) throw new NoSuchElementException();
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
             lastRet = nextIndex;
-            Object value = table[lastRet];
-            V result = (value == NULL_VALUE) ? null : (V) value;
             nextIndex = -1;
-            return result;
-        }
-
-        @Override
-        public void remove() {
-            if (lastRet == -1) throw new IllegalStateException();
-            RecipeTypeMap.this.remove(keys[lastRet]); // 通过键删除
-            lastRet = -1;
+            Object value = table.get(lastRet);
+            return (value == NULL_VALUE) ? null : (V) value;
         }
     }
 
-    /**
-     * 条目迭代器：基于 keys 和 table，返回原始键和对应值
-     */
-    private class EntryIterator implements Iterator<Entry<K, V>> {
-        private int cursor = 0;
-        private int nextIndex = -1;
-        private int lastRet = -1;
-
-        @Override
-        public boolean hasNext() {
-            if (nextIndex != -1) return true;
-            for (int i = cursor; i <= MAX_ID; i++) {
-                ReentrantLock lock = locks[i];
-                lock.lock();
-                try {
-                    if (keys[i] != null) {   // 键存在即视为有效条目
-                        nextIndex = i;
-                        cursor = i + 1;
-                        return true;
-                    }
-                } finally {
-                    lock.unlock();
-                }
-            }
-            return false;
-        }
-
+    private final class EntryIterator extends BaseSlotIterator<Entry<K, V>> {
         @Override
         @SuppressWarnings("unchecked")
         public Entry<K, V> next() {
-            if (!hasNext()) throw new NoSuchElementException();
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
             lastRet = nextIndex;
-            K key = (K) keys[lastRet];
-            Object value = table[lastRet];
-            V actualValue = (value == NULL_VALUE) ? null : (V) value;
-            Entry<K, V> entry = new AbstractMap.SimpleImmutableEntry<>(key, actualValue);
             nextIndex = -1;
-            return entry;
-        }
-
-        @Override
-        public void remove() {
-            if (lastRet == -1) throw new IllegalStateException();
-            RecipeTypeMap.this.remove(keys[lastRet]);
-            lastRet = -1;
+            K key = (K) keys.get(lastRet);
+            Object value = table.get(lastRet);
+            V actualValue = (value == NULL_VALUE) ? null : (V) value;
+            return new AbstractMap.SimpleImmutableEntry<>(key, actualValue);
         }
     }
+
 }

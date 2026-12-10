@@ -15,6 +15,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.api.event.CraftorithmReloadDoneEvent;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.config.PluginConfigs;
@@ -46,21 +47,28 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
         return recipeConfig.getBoolean(CONFIG_KEY, PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value());
     }
 
-    //注册在区域线程/异步线程都可能发生, 进服读取则在自己的区域线程, 因此用并发集合
+    //注册在区域线程/异步线程都可能发生, 进服读取则在自己的区域线程, 因此用并发集合 + 惰性不可变快照缓存
     private final Set<NamespacedKey> autoUnlockRecipes = ConcurrentHashMap.newKeySet();
+    private volatile @Nullable Set<NamespacedKey> cachedSnapshot = Set.of();
 
     public void removeRecipe(NamespacedKey key) {
-        autoUnlockRecipes.remove(key);
+        if (autoUnlockRecipes.remove(key)) {
+            cachedSnapshot = null;
+        }
     }
 
     @EventHandler
     public void onRecipeLoad(RecipeRegisterEvent event) {
         if (!isAutoDiscoverEnabled(event.recipeConfig())) {
             //关闭时同步移出待解锁集合, 否则改配置后要等到下次重载才生效
-            autoUnlockRecipes.remove(event.recipeKey());
+            if (autoUnlockRecipes.remove(event.recipeKey())) {
+                cachedSnapshot = null;
+            }
             return;
         }
-        autoUnlockRecipes.add(event.recipeKey());
+        if (autoUnlockRecipes.add(event.recipeKey())) {
+            cachedSnapshot = null;
+        }
         if (event.reason() == RecipeRegisterEvent.Reason.RELOAD) {
             return;
         }
@@ -69,17 +77,30 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        Set<NamespacedKey> snapshot = Set.copyOf(autoUnlockRecipes);
+        Set<NamespacedKey> snapshot = getSnapshot();
         if (snapshot.isEmpty()) {
             return;
         }
+        Player player = event.getPlayer();
         CrypticLibBukkit.scheduler().entity(player).submit(() -> player.discoverRecipes(snapshot));
     }
 
     @EventHandler
     public void onCraftorithmReloadDone(CraftorithmReloadDoneEvent event) {
-        discoverForOnlinePlayers(autoUnlockRecipes);
+        Set<NamespacedKey> snapshot = getSnapshot();
+        if (!snapshot.isEmpty()) {
+            discoverForOnlinePlayers(snapshot);
+        }
+    }
+
+    private Set<NamespacedKey> getSnapshot() {
+        Set<NamespacedKey> snapshot = cachedSnapshot;
+        if (snapshot != null) {
+            return snapshot;
+        }
+        Set<NamespacedKey> built = Set.copyOf(autoUnlockRecipes);
+        cachedSnapshot = built;
+        return built;
     }
 
     /**
@@ -88,7 +109,9 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
      * 因此不能直接遍历在线玩家操作, 必须逐个投递到对应实体的调度器上。
      */
     private void discoverForOnlinePlayers(Collection<NamespacedKey> recipeKeys) {
-        Set<NamespacedKey> snapshot = Set.copyOf(recipeKeys);
+        Set<NamespacedKey> snapshot = recipeKeys instanceof Set<NamespacedKey> s && s == cachedSnapshot
+            ? s
+            : Set.copyOf(recipeKeys);
         if (snapshot.isEmpty()) {
             return;
         }
@@ -100,5 +123,7 @@ public enum AutoDiscoverHandler implements Listener, LifecycleTask {
     @Override
     public void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
         autoUnlockRecipes.clear();
+        cachedSnapshot = Set.of();
     }
+
 }

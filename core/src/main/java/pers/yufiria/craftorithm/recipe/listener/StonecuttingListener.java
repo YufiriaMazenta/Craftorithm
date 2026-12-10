@@ -14,10 +14,6 @@ import org.bukkit.inventory.StonecutterInventory;
 import org.bukkit.inventory.StonecuttingRecipe;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
-
-import java.util.Optional;
 
 /**
  * 用于处理切石配方相关的事件
@@ -28,6 +24,8 @@ public enum StonecuttingListener implements Listener {
 
     INSTANCE;
 
+    private final boolean checkWorldConditionInListener = MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_21);
+
     /**
      * 世界条件、材料限制与结果处理。
      * 材料限制对所有命名空间、所有版本生效；1.21 起没有切石配方的 nms 实现，世界条件只能在这里做。
@@ -36,21 +34,18 @@ public enum StonecuttingListener implements Listener {
     public void processResult(PlayerStonecutterRecipeSelectEvent event) {
         StonecutterInventory stonecutterInventory = event.getStonecutterInventory();
         Player player = event.getPlayer();
+        StonecuttingRecipe recipe = event.getStonecuttingRecipe();
+        NamespacedKey recipeKey = recipe.getKey();
         CrypticLibBukkit.scheduler().entity(player).submit(() -> {
             ItemStack result = stonecutterInventory.getResult();
             if (ItemHelper.isAir(result)) {
                 return;
             }
-            StonecuttingRecipe recipe = event.getStonecuttingRecipe();
-            NamespacedKey recipeKey = recipe.getKey();
             ItemStack inputItem = stonecutterInventory.getInputItem();
 
-            if (MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_21)) {
+            if (checkWorldConditionInListener) {
                 //1.21起没有切石配方的nms实现，世界条件只能在这里做；1.20.X由nms层处理
-                if (!WorldConditionHandler.INSTANCE.canRecipeUse(
-                    recipeKey,
-                    player.getWorld()
-                )) {
+                if (!WorldConditionHandler.INSTANCE.canRecipeUse(recipeKey, player.getWorld())) {
                     stonecutterInventory.setResult(null);
                     return;
                 }
@@ -62,15 +57,7 @@ public enum StonecuttingListener implements Listener {
                 return;
             }
 
-            // 物品检查通过后再刷新结果
-            ItemManager.INSTANCE.refreshItem(result, player);
-            //运行结果处理器
-            Optional<ResultProcessors> recipeProcessors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-            recipeProcessors.ifPresent(
-                rules -> {
-                    rules.processItem(inputItem, result, player);
-                }
-            );
+            RecipeResultHelper.applyResultProcessing(recipeKey, inputItem, result, player);
             stonecutterInventory.setResult(result);
         });
     }

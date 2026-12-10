@@ -63,7 +63,9 @@ public enum RemainderManager implements Listener, LifecycleTask {
     }
 
     public void removeRecipe(NamespacedKey key) {
-        recipeRemainders.remove(key);
+        if (!recipeRemainders.isEmpty()) {
+            recipeRemainders.remove(key);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -71,7 +73,9 @@ public enum RemainderManager implements Listener, LifecycleTask {
         if (event.isCancelled()) {
             return;
         }
-        recipeRemainders.remove(event.recipeKey());
+        if (!recipeRemainders.isEmpty()) {
+            recipeRemainders.remove(event.recipeKey());
+        }
 
         YamlConfiguration recipeConfig = event.recipeConfig();
         if (!recipeConfig.contains(REMAINDERS_CONFIG_KEY)) {
@@ -107,6 +111,9 @@ public enum RemainderManager implements Listener, LifecycleTask {
     }
 
     public @NotNull List<RemainderRule> getRules(@NotNull NamespacedKey recipeKey) {
+        if (recipeRemainders.isEmpty()) {
+            return List.of();
+        }
         return recipeRemainders.getOrDefault(recipeKey, List.of());
     }
 

@@ -85,6 +85,10 @@ public enum RecipeSyncManager implements LifecycleTask, Listener {
      */
     public void syncPlayer(Player player) {
         pendingPlayers.remove(player.getUniqueId());
+        sendSyncToPlayer(player);
+    }
+
+    private void sendSyncToPlayer(Player player) {
         if (NmsRecipeAccessor.findImpl().syncRecipes(player)) {
             return;
         }
@@ -99,8 +103,8 @@ public enum RecipeSyncManager implements LifecycleTask, Listener {
      * 仅在玩家待同步时下发
      */
     public void syncIfPending(Player player) {
-        if (pendingPlayers.contains(player.getUniqueId())) {
-            syncPlayer(player);
+        if (!pendingPlayers.isEmpty() && pendingPlayers.remove(player.getUniqueId())) {
+            sendSyncToPlayer(player);
         }
     }
 
@@ -110,7 +114,7 @@ public enum RecipeSyncManager implements LifecycleTask, Listener {
      * 客户端此时还在重排配方书页面, 立刻整包替换会让页面停在空白状态, 所以延后几tick
      */
     public void syncAfterRecipeBookOpen(Player player) {
-        if (!pendingPlayers.contains(player.getUniqueId())) {
+        if (pendingPlayers.isEmpty() || !pendingPlayers.contains(player.getUniqueId())) {
             return;
         }
         CrypticLibBukkit.scheduler().entity(player).submitLater(() -> syncIfPending(player), 2);
@@ -118,6 +122,9 @@ public enum RecipeSyncManager implements LifecycleTask, Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onInventoryOpen(InventoryOpenEvent event) {
+        if (pendingPlayers.isEmpty()) {
+            return;
+        }
         if (!(event.getPlayer() instanceof Player player)) {
             return;
         }
@@ -132,12 +139,16 @@ public enum RecipeSyncManager implements LifecycleTask, Listener {
      */
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        pendingPlayers.remove(event.getPlayer().getUniqueId());
+        if (!pendingPlayers.isEmpty()) {
+            pendingPlayers.remove(event.getPlayer().getUniqueId());
+        }
     }
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        pendingPlayers.remove(event.getPlayer().getUniqueId());
+        if (!pendingPlayers.isEmpty()) {
+            pendingPlayers.remove(event.getPlayer().getUniqueId());
+        }
     }
 
     private void markAllPending() {

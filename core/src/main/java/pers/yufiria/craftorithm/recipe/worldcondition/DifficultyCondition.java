@@ -12,15 +12,27 @@ import java.util.Set;
 /**
  * 世界难度
  */
-public record DifficultyCondition(Set<Difficulty> difficulties) implements WorldCondition {
+public final class DifficultyCondition implements WorldCondition {
 
-    public DifficultyCondition {
-        difficulties = Set.copyOf(difficulties);
+    private final Set<Difficulty> difficulties;
+    private final int bitmask;
+
+    public DifficultyCondition(Set<Difficulty> difficulties) {
+        this.difficulties = Set.copyOf(difficulties);
+        int mask = 0;
+        for (Difficulty difficulty : this.difficulties) {
+            mask |= (1 << difficulty.ordinal());
+        }
+        this.bitmask = mask;
+    }
+
+    public Set<Difficulty> difficulties() {
+        return difficulties;
     }
 
     @Override
     public boolean test(World world) {
-        return difficulties.contains(world.getDifficulty());
+        return (bitmask & (1 << world.getDifficulty().ordinal())) != 0;
     }
 
     public static WorldCondition parse(ConfigurationSection section, String key, NamespacedKey recipeKey) {
@@ -37,6 +49,22 @@ public record DifficultyCondition(Set<Difficulty> difficulties) implements World
             });
         }
         return new DifficultyCondition(parsed);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        return o instanceof DifficultyCondition that && bitmask == that.bitmask;
+    }
+
+    @Override
+    public int hashCode() {
+        return difficulties.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "DifficultyCondition[difficulties=" + difficulties + "]";
     }
 
 }

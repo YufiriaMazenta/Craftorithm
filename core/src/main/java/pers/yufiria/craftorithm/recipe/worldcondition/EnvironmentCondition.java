@@ -11,15 +11,27 @@ import java.util.Set;
 /**
  * 世界维度
  */
-public record EnvironmentCondition(Set<World.Environment> environments) implements WorldCondition {
+public final class EnvironmentCondition implements WorldCondition {
 
-    public EnvironmentCondition {
-        environments = Set.copyOf(environments);
+    private final Set<World.Environment> environments;
+    private final int bitmask;
+
+    public EnvironmentCondition(Set<World.Environment> environments) {
+        this.environments = Set.copyOf(environments);
+        int mask = 0;
+        for (World.Environment environment : this.environments) {
+            mask |= (1 << environment.ordinal());
+        }
+        this.bitmask = mask;
+    }
+
+    public Set<World.Environment> environments() {
+        return environments;
     }
 
     @Override
     public boolean test(World world) {
-        return environments.contains(world.getEnvironment());
+        return (bitmask & (1 << world.getEnvironment().ordinal())) != 0;
     }
 
     public static WorldCondition parse(ConfigurationSection section, String key, NamespacedKey recipeKey) {
@@ -36,6 +48,22 @@ public record EnvironmentCondition(Set<World.Environment> environments) implemen
             });
         }
         return new EnvironmentCondition(parsed);
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        return o instanceof EnvironmentCondition that && bitmask == that.bitmask;
+    }
+
+    @Override
+    public int hashCode() {
+        return environments.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "EnvironmentCondition[environments=" + environments + "]";
     }
 
 }

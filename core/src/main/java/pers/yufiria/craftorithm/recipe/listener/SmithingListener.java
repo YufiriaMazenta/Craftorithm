@@ -13,12 +13,7 @@ import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.SmithingInventory;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 import pers.yufiria.craftorithm.util.EventUtils;
-
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 
 @EventListener
 public enum SmithingListener implements Listener {
@@ -31,15 +26,19 @@ public enum SmithingListener implements Listener {
      */
     @EventHandler(priority = EventPriority.MONITOR)
     public void processResult(PrepareSmithingEvent event) {
-        if (event.getResult() == null)
+        ItemStack result = event.getResult();
+        if (result == null) {
             return;
+        }
         SmithingInventory inventory = event.getInventory();
         Recipe recipe = inventory.getRecipe();
-        if (recipe == null)
+        if (recipe == null) {
             return;
+        }
         NamespacedKey recipeKey = RecipeManager.INSTANCE.getRecipeKey(recipe);
 
-        ItemStack[] ingredients = new ItemStack[]{inventory.getItem(0), inventory.getItem(1), inventory.getItem(2)};
+        ItemStack base = inventory.getItem(1);
+        ItemStack[] ingredients = new ItemStack[]{inventory.getItem(0), base, inventory.getItem(2)};
         // 拦截指定的材料用于锻造，这里主要是拦截其他插件和原版的配方
         // 拿不到key(非Keyed配方)时传null: 规则层把null当作"未知配方", 只应用匹配所有配方的规则
         if (!ItemManager.INSTANCE.canCraft(ingredients, recipeKey)) {
@@ -52,26 +51,16 @@ public enum SmithingListener implements Listener {
             return;
         }
 
-        AtomicReference<ItemStack> result = new AtomicReference<>(event.getResult());
-        if (ItemHelper.isAir(result.get())) {
+        if (ItemHelper.isAir(result)) {
             //如果结果是air,如果接着往下设置,会报错
             return;
         }
 
-        ItemManager.INSTANCE.refreshItem(result.get(), EventUtils.getViewer(event).orElse(null));
+        Player viewer = EventUtils.getViewer(event).orElse(null);
+        RecipeResultHelper.applyResultProcessing(recipeKey, base, result, viewer);
 
-        // 运行结果处理器
-        Optional<ResultProcessors> recipeProcessors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-        Player processorPlayer = EventUtils.getViewer(event).orElse(null);
-        recipeProcessors.ifPresent(
-            rules -> {
-                ItemStack base = inventory.getItem(1);
-                rules.processItem(base, result.get(), processorPlayer);
-            }
-        );
-
-        event.setResult(result.get());
-        inventory.setResult(result.get());
+        event.setResult(result);
+        inventory.setResult(result);
     }
 
 }

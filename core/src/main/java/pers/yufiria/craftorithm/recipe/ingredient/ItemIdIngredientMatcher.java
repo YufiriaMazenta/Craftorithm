@@ -10,7 +10,6 @@ import pers.yufiria.craftorithm.item.NamespacedItemId;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 
 import java.util.Collection;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -21,18 +20,21 @@ public interface ItemIdIngredientMatcher {
     Collection<NamespacedItemId> itemIds();
 
     default boolean matches(@NotNull ItemStack item) {
+        if (ItemHelper.isAir(item)) {
+            return false;
+        }
         if (PluginConfigs.INGREDIENT_TRY_ALL_POSSIBLE_ITEM_ID.value()) {
             if (!item.hasItemMeta()) {
                 return itemIds().contains(NamespacedItemId.fromMaterial(item.getType()));
             }
             //逐个物品源尝试并提前退出, 是否已有物品源认领了这个物品
             boolean claimed = false;
-            for (Map.Entry<String, ItemProvider> itemProviderEntry : ItemManager.INSTANCE.itemProviders().entrySet()) {
+            for (ItemProvider itemProvider : ItemManager.INSTANCE.itemProviders().values()) {
                 NamespacedItemId itemId;
                 try {
-                    itemId = itemProviderEntry.getValue().matchItemId(item);
+                    itemId = itemProvider.matchItemId(item);
                 } catch (Throwable t) {
-                    itemProviderEntry.getValue().logError(t);
+                    itemProvider.logError(t);
                     continue;
                 }
                 if (itemId == null) {
@@ -49,8 +51,8 @@ public interface ItemIdIngredientMatcher {
             }
             return itemIds().contains(NamespacedItemId.fromMaterial(item.getType()));
         } else {
-            if (ItemHelper.isAir(item)) {
-                return false;
+            if (!item.hasItemMeta()) {
+                return itemIds().contains(NamespacedItemId.fromMaterial(item.getType()));
             }
             Optional<NamespacedItemIdStack> itemIdStackOpt = ItemManager.INSTANCE.matchItemIdOrVanilla(item, true);
             return itemIdStackOpt.isPresent() && itemIds().contains(itemIdStackOpt.get().itemId());

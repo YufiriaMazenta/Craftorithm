@@ -4,7 +4,6 @@ import crypticlib.CrypticLib;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.RecipeChoice;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.recipe.ingredient.ItemIdIngredientMatcher;
@@ -36,12 +35,7 @@ public record RemainderRule(
 
         ItemIdIngredientMatcher matcher;
         try {
-            RecipeChoice recipeChoice = ItemIdRecipeChoiceParser.INSTANCE.parse(ingredientId);
-            if (!(recipeChoice instanceof ItemIdIngredientMatcher itemIdMatcher)) {
-                CrypticLib.warn("Remainder ingredient does not support item IDs: " + ingredientId + " in recipe: " + recipeKey);
-                return null;
-            }
-            matcher = itemIdMatcher;
+            matcher = ItemIdRecipeChoiceParser.INSTANCE.parseMatcher(ingredientId);
         } catch (Throwable throwable) {
             CrypticLib.warn(
                 "Cannot parse remainder ingredient " + ingredientId + " in recipe: " + recipeKey + ": " + throwable.getMessage()

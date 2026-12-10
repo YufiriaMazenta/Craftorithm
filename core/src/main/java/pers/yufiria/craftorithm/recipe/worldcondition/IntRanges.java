@@ -4,30 +4,101 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.recipe.exception.RecipeLoadException;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * 一组闭区间，命中任意一个即通过
  * <p>
  * 配置里写一个数字表示等于该数字，写 {@code min} / {@code max} 表示范围（只写一边即单边限制），
- * 也可以写成上述两者的列表。
+ * 也可以写成上述两者的列表。构造期合并重叠/相邻区间并展开为原始 int 数组以加速热路径判定。
  */
-public record IntRanges(List<IntRange> ranges) {
+public final class IntRanges {
 
-    public IntRanges {
-        ranges = List.copyOf(ranges);
+    private final List<IntRange> ranges;
+    private final int[] mins;
+    private final int[] maxs;
+    private final int singleMin;
+    private final int singleMax;
+
+    public IntRanges(List<IntRange> ranges) {
+        this.ranges = List.copyOf(ranges);
+        if (this.ranges.isEmpty()) {
+            this.mins = new int[0];
+            this.maxs = new int[0];
+            this.singleMin = 1;
+            this.singleMax = 0;
+        } else if (this.ranges.size() == 1) {
+            IntRange only = this.ranges.get(0);
+            this.mins = new int[]{only.min()};
+            this.maxs = new int[]{only.max()};
+            this.singleMin = only.min();
+            this.singleMax = only.max();
+        } else {
+            List<IntRange> sorted = new ArrayList<>(this.ranges);
+            sorted.sort(Comparator.comparingInt(IntRange::min).thenComparingInt(IntRange::max));
+            List<IntRange> merged = new ArrayList<>(sorted.size());
+            int curMin = sorted.get(0).min();
+            int curMax = sorted.get(0).max();
+            for (int i = 1; i < sorted.size(); i++) {
+                IntRange next = sorted.get(i);
+                if ((long) next.min() <= (long) curMax + 1L) {
+                    if (next.max() > curMax) {
+                        curMax = next.max();
+                    }
+                } else {
+                    merged.add(new IntRange(curMin, curMax));
+                    curMin = next.min();
+                    curMax = next.max();
+                }
+            }
+            merged.add(new IntRange(curMin, curMax));
+            int n = merged.size();
+            this.mins = new int[n];
+            this.maxs = new int[n];
+            for (int i = 0; i < n; i++) {
+                IntRange r = merged.get(i);
+                this.mins[i] = r.min();
+                this.maxs[i] = r.max();
+            }
+            this.singleMin = this.mins[0];
+            this.singleMax = this.maxs[0];
+        }
+    }
+
+    public List<IntRange> ranges() {
+        return ranges;
     }
 
     public boolean contains(int value) {
-        for (IntRange range : ranges) {
-            if (range.contains(value)) {
+        int len = mins.length;
+        if (len == 1) {
+            return value >= singleMin && value <= singleMax;
+        }
+        for (int i = 0; i < len; i++) {
+            if (value < mins[i]) {
+                return false; // 区间按 min 升序排列，可提前退出
+            }
+            if (value <= maxs[i]) {
                 return true;
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        return o instanceof IntRanges that && ranges.equals(that.ranges);
+    }
+
+    @Override
+    public int hashCode() {
+        return ranges.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "IntRanges[ranges=" + ranges + "]";
     }
 
     public static IntRanges parse(ConfigurationSection section, String key) {

@@ -18,6 +18,7 @@ import pers.yufiria.craftorithm.recipe.remainder.RemainderAction;
 public record DamageRemainderAction(int damage) implements RemainderAction {
 
     public static final String KEY = "damage";
+    private static final boolean SUPPORTS_MAX_DAMAGE = MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_20_5);
 
     public static @Nullable DamageRemainderAction fromConfig(
         @NotNull ConfigurationSection section,
@@ -57,10 +58,8 @@ public record DamageRemainderAction(int damage) implements RemainderAction {
     }
 
     private int resolveMaxDamage(ItemStack item, Damageable damageable) {
-        if (MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_20_5)) {
-            if (damageable.hasMaxDamage()) {
-                return damageable.getMaxDamage();
-            }
+        if (SUPPORTS_MAX_DAMAGE && damageable.hasMaxDamage()) {
+            return damageable.getMaxDamage();
         }
         return item.getType().getMaxDurability();
     }

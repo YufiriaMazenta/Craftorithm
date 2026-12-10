@@ -45,20 +45,49 @@ public sealed interface WorldRule {
     /**
      * 所有条件同时满足才可用
      */
-    record Conditions(List<WorldCondition> conditions) implements WorldRule {
+    final class Conditions implements WorldRule {
 
-        public Conditions {
-            conditions = List.copyOf(conditions);
+        private final List<WorldCondition> conditions;
+        private final WorldCondition[] array;
+        private final WorldCondition single;
+
+        public Conditions(List<WorldCondition> conditions) {
+            this.conditions = List.copyOf(conditions);
+            this.array = this.conditions.toArray(WorldCondition[]::new);
+            this.single = this.array.length == 1 ? this.array[0] : null;
+        }
+
+        public List<WorldCondition> conditions() {
+            return conditions;
         }
 
         @Override
         public boolean test(World world) {
-            for (WorldCondition condition : conditions) {
-                if (!condition.test(world)) {
+            if (single != null) {
+                return single.test(world);
+            }
+            for (int i = 0, len = array.length; i < len; i++) {
+                if (!array[i].test(world)) {
                     return false;
                 }
             }
             return true;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            return o instanceof Conditions that && conditions.equals(that.conditions);
+        }
+
+        @Override
+        public int hashCode() {
+            return conditions.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "Conditions[conditions=" + conditions + "]";
         }
 
     }

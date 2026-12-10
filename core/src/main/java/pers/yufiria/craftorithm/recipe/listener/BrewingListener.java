@@ -4,6 +4,7 @@ import crypticlib.MinecraftVersion;
 import crypticlib.listener.EventListener;
 import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -11,45 +12,48 @@ import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.inventory.BrewerInventory;
 import org.bukkit.inventory.ItemStack;
 import pers.yufiria.craftorithm.item.ItemManager;
+import pers.yufiria.craftorithm.recipe.BrewingRecipe;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.register.BrewingRecipeRegistrar;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 @EventListener
 public enum BrewingListener implements Listener {
 
     INSTANCE;
+
     final boolean shouldRebuildResult;
+    private final boolean checkWorldConditionInListener;
 
     BrewingListener() {
         MinecraftVersion currentVersion = MinecraftVersion.current();
         shouldRebuildResult = currentVersion.afterOrEquals(MinecraftVersion.V26_1) && currentVersion.before(MinecraftVersion.V26_3);
+        checkWorldConditionInListener = currentVersion.before(MinecraftVersion.V26_3);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void rebuildBrewResult(BrewEvent event) {
-        if (shouldRebuildResult) {
-            List<ItemStack> results = event.getResults();
-            //因为paper在26.1开始, PotionBrewing.mix方法必须有原材料有药水组件才能使用,所以需要自行匹配
-            BrewerInventory brewerInventory = event.getContents();
-            ItemStack ingredient = brewerInventory.getIngredient();
-            for (int i = 0; i < 3; i++) {
-                ItemStack input = brewerInventory.getItem(i);
-                if (ItemHelper.isAir(input)) {
-                    continue;
-                }
-                int finalI = i;
-                BrewingRecipeRegistrar.INSTANCE.match(input, ingredient).ifPresent(
-                    brewingRecipe -> {
-                        results.set(finalI, brewingRecipe.getResult());
-                    }
-                );
+        if (!shouldRebuildResult || BrewingRecipeRegistrar.INSTANCE.isEmpty()) {
+            return;
+        }
+        //因为paper在26.1开始, PotionBrewing.mix方法必须有原材料有药水组件才能使用,所以需要自行匹配
+        BrewerInventory brewerInventory = event.getContents();
+        ItemStack ingredient = brewerInventory.getIngredient();
+        BrewingRecipeRegistrar.ReagentCandidates candidates = BrewingRecipeRegistrar.INSTANCE.resolveCandidates(ingredient);
+        if (candidates == null || candidates.isEmpty()) {
+            return;
+        }
+        List<ItemStack> results = event.getResults();
+        for (int i = 0; i < 3; i++) {
+            ItemStack input = brewerInventory.getItem(i);
+            if (ItemHelper.isAir(input)) {
+                continue;
+            }
+            BrewingRecipe matched = candidates.matchInput(input, ingredient);
+            if (matched != null) {
+                results.set(i, matched.getResult());
             }
         }
     }
@@ -64,45 +68,49 @@ public enum BrewingListener implements Listener {
             return;
         }
         List<ItemStack> results = event.getResults();
-        List<ItemStack> resultsClone = new ArrayList<>(results);
+        int size = results.size();
+        if (size == 0) {
+            return;
+        }
         BrewerInventory brewerInventory = event.getContents();
         ItemStack ingredient = brewerInventory.getIngredient();
-        for (int i = 0; i < resultsClone.size(); i++) {
-            // 事件列表可能由其他插件（或服务端）填入同一引用；处理器必须逐槽独立运行。
-            ItemStack originalResult = resultsClone.get(i);
-            ItemStack result = originalResult == null ? null : originalResult.clone();
+        BrewingRecipeRegistrar.ReagentCandidates candidates = BrewingRecipeRegistrar.INSTANCE.resolveCandidates(ingredient);
+        boolean hasCandidates = candidates != null && !candidates.isEmpty();
+        World world = null;
+
+        for (int i = 0; i < size; i++) {
             ItemStack input = brewerInventory.getItem(i);
-            if (input != null) {
-                Optional<NamespacedKey> recipeKeyOpt = BrewingRecipeRegistrar.INSTANCE.matchKey(input, ingredient);
-                // 检查物品是否能用于酿造
-                // 由于spigot和paper都没有办法获取到原版的酿造配方key，只有匹配所有配方的拦截规则才能拦截原版配方
-                if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{input, ingredient}, recipeKeyOpt.orElse(null))) {
-                    results.set(i, input.clone());
-                    continue;
-                }
-
-                if (recipeKeyOpt.isPresent()) {
-                    NamespacedKey recipeKey = recipeKeyOpt.get();
-
-                    if (MinecraftVersion.current().before(MinecraftVersion.V26_3)) {
-                        //因为26.3开始，世界条件在nms层处理，所以只处理早期版本的相关逻辑
-                        if (!WorldConditionHandler.INSTANCE.canRecipeUse(
-                            recipeKey,
-                            event.getBlock().getWorld()
-                        )) {
-                            results.set(i, input.clone());
-                            continue;
-                        }
-                    }
-
-                    //重新从物品源获取物品, 刷新结果的组件
-                    ItemManager.INSTANCE.refreshItem(result, null);
-                    // 运行结果处理器（酿造配方的source是输入物品）
-                    Optional<ResultProcessors> processors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-                    processors.ifPresent(p -> p.processItem(input, result, null));
-                }
+            if (input == null) {
+                continue;
             }
-            results.set(i, result);
+            BrewingRecipe matched = hasCandidates ? candidates.matchInput(input, ingredient) : null;
+            NamespacedKey recipeKey = matched != null ? matched.getKey() : null;
+
+            // 检查物品是否能用于酿造
+            // 由于spigot和paper都没有办法获取到原版的酿造配方key，只有匹配所有配方的拦截规则才能拦截原版配方
+            if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{input, ingredient}, recipeKey)) {
+                results.set(i, input.clone());
+                continue;
+            }
+
+            if (recipeKey != null) {
+                if (checkWorldConditionInListener) {
+                    //因为26.3开始，世界条件在nms层处理，所以只处理早期版本的相关逻辑
+                    if (world == null) {
+                        world = event.getBlock().getWorld();
+                    }
+                    if (!WorldConditionHandler.INSTANCE.canRecipeUse(recipeKey, world)) {
+                        results.set(i, input.clone());
+                        continue;
+                    }
+                }
+
+                // 事件列表可能由其他插件（或服务端）填入同一引用；处理器必须逐槽独立运行。
+                ItemStack originalResult = results.get(i);
+                ItemStack result = originalResult == null ? null : originalResult.clone();
+                RecipeResultHelper.applyResultProcessing(recipeKey, input, result, null);
+                results.set(i, result);
+            }
         }
     }
 

@@ -27,10 +27,10 @@ import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 import pers.yufiria.craftorithm.recipe.exception.RecipeLoadException;
 import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.parser.RecipeParser;
-import pers.yufiria.craftorithm.recipe.remainder.RemainderManager;
 import pers.yufiria.craftorithm.recipe.register.RecipeRegistrar;
-import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
+import pers.yufiria.craftorithm.recipe.remainder.RemainderManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
+import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
 import pers.yufiria.craftorithm.util.CollectionsUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
@@ -58,6 +58,10 @@ public enum RecipeManager implements LifecycleTask {
     private final Map<NamespacedKey, Recipe> disabledRecipes = new ConcurrentHashMap<>();
     private final Set<NamespacedKey> serverRecipeKeys = ConcurrentHashMap.newKeySet();
     private final Map<String, RecipeGroup> recipeGroupMap = new ConcurrentHashMap<>();
+    // 反向索引：recipeKey -> groupId，使移除/禁用配方时的分组清理降为 O(1)
+    private final Map<NamespacedKey, String> recipeToGroupMap = new ConcurrentHashMap<>();
+    // serverRecipeKeys 对应的不可变字符串缓存，避免每次进退服和命令补全全量 toString()
+    private volatile @Nullable Set<String> cachedServerRecipeKeyStrings = null;
     private volatile CompletableFuture<Void> reloadCompletion = null;
     //disabled_recipes.yml 的读改写锁: 配置节点持有进程内共享的同一份列表, 方法级锁覆盖不到跨方法的读改写
     private final Object disabledRecipesConfigLock = new Object();
@@ -73,11 +77,11 @@ public enum RecipeManager implements LifecycleTask {
         try {
             NmsRecipeAccessor.findImpl().updateRecipes(this::resetRecipes);
         } catch (Throwable throwable) {
-            //清理失败也要继续加载, 否则后面的解析不会开始, 本轮重载只能等30秒超时
+            //清理失败也要继续加载, 否则后面的解析不会开始, 本轮重载只能等超时
             CrypticLib.error("Unexpected error while resetting recipes", throwable);
         }
         loadRecipesFromConfig(() -> {
-            //无论中间哪一步抛异常都要走到收尾: 否则重载 future 永不完成, 只能等30秒超时兜底, 期间玩家配方不更新
+            //无论中间哪一步抛异常都要走到收尾: 否则重载 future 永不完成, 只能等超时兜底, 期间玩家配方不更新
             try {
                 //本轮的新表已经发布, 这里读到的才是最终的配方集合
                 loadServerRecipeKeys();
@@ -113,37 +117,36 @@ public enum RecipeManager implements LifecycleTask {
             parsed.recipeType().recipeRegistrar().unregisterRecipe(recipeKey, false));
         craftorithmRecipes.clear();
         serverRecipeKeys.clear();
+        cachedServerRecipeKeyStrings = null;
         recipeFileNameToKeyMap.clear();
         recipeGroupMap.clear();
+        recipeToGroupMap.clear();
 
         //重置所有配方的结果处理器
         ResultProcessorManager.INSTANCE.resetRecipeProcessors();
 
         //还原被禁用的配方里本次重载后不再被禁用的配方
-        Set<String> disabledRecipeKeyStrSet = new HashSet<>(DisabledRecipesConfig.RECIPES.value());
-        disabledRecipes.entrySet().removeIf(entry -> {
-            NamespacedKey recipeKey = entry.getKey();
-            Recipe recipe = entry.getValue();
-            boolean shouldRestore = !disabledRecipeKeyStrSet.contains(recipeKey.toString());
-            boolean result;
-            try {
-                if (shouldRestore) {
-                    result = registerRecipe(recipe, false);
-                } else {
-                    result = false;
+        if (!disabledRecipes.isEmpty()) {
+            Set<String> disabledRecipeKeyStrSet = new HashSet<>(DisabledRecipesConfig.RECIPES.value());
+            disabledRecipes.entrySet().removeIf(entry -> {
+                NamespacedKey recipeKey = entry.getKey();
+                Recipe recipe = entry.getValue();
+                boolean shouldRestore = !disabledRecipeKeyStrSet.contains(recipeKey.toString());
+                if (!shouldRestore) {
+                    return false;
                 }
-            } catch (Throwable throwable) {
-                CrypticLib.error(
-                    "Failed to restore recipe <recipe_key>",
-                    Map.of(
-                        "<recipe_key>", recipeKey.asString()
-                    ),
-                    throwable
-                );
-                result = false;
-            }
-            return shouldRestore && result;
-        });
+                try {
+                    return registerRecipe(recipe, false);
+                } catch (Throwable throwable) {
+                    CrypticLib.error(
+                        "Failed to restore recipe <recipe_key>",
+                        Map.of("<recipe_key>", recipeKey.asString()),
+                        throwable
+                    );
+                    return false;
+                }
+            });
+        }
     }
 
     private void loadRecipesFromConfig(Runnable callback) {
@@ -159,21 +162,21 @@ public enum RecipeManager implements LifecycleTask {
                     }
                 }
                 long parseStart = System.currentTimeMillis();
-                List<ParsedRecipe> parsedRecipes = IOHelper.allYamlFiles(RECIPE_FILE_FOLDER)
-                    .stream()
-                    .map(file -> {
-                        BukkitConfigWrapper recipeConfig = new BukkitConfigWrapper(file);
-                        String recipeName = deriveRecipeName(recipeConfig);
-                        try {
-                            return parseRecipeFromConfig(recipeName, recipeConfig);
-                        } catch (Throwable throwable) {
-                            LangUtils.info(Languages.RECIPE_LOAD_EXCEPTION, CollectionsUtils.newStringHashMap("<recipe_name>", recipeName));
-                            CrypticLib.error("Failed to parse recipe " + recipeName, throwable);
-                            return null;
+                List<File> yamlFiles = IOHelper.allYamlFiles(RECIPE_FILE_FOLDER);
+                List<ParsedRecipe> parsedRecipes = new ArrayList<>(yamlFiles.size());
+                for (File file : yamlFiles) {
+                    BukkitConfigWrapper recipeConfig = new BukkitConfigWrapper(file);
+                    String recipeName = deriveRecipeName(recipeConfig);
+                    try {
+                        ParsedRecipe parsed = parseRecipeFromConfig(recipeName, recipeConfig);
+                        if (parsed != null) {
+                            parsedRecipes.add(parsed);
                         }
-                    })
-                    .filter(Objects::nonNull)
-                    .toList();
+                    } catch (Throwable throwable) {
+                        LangUtils.info(Languages.RECIPE_LOAD_EXCEPTION, CollectionsUtils.newStringHashMap("<recipe_name>", recipeName));
+                        CrypticLib.error("Failed to parse recipe " + recipeName, throwable);
+                    }
+                }
                 long parseElapsed = System.currentTimeMillis() - parseStart;
                 CrypticLib.info("Parsed " + parsedRecipes.size() + " recipes in " + parseElapsed + "ms");
                 //解析在异步线程做, 注册必须回到服务端线程, 整轮注册合成一次写入
@@ -196,23 +199,20 @@ public enum RecipeManager implements LifecycleTask {
 
     private String deriveRecipeName(BukkitConfigWrapper configWrapper) {
         String recipeName = configWrapper.configFile().getPath().substring(RECIPE_FILE_FOLDER.getPath().length() + 1);
-        recipeName = recipeName.replace("\\", "/");
-        recipeName = recipeName.replace('-', '_');
-        int lastDotIndex = recipeName.lastIndexOf(".");
+        recipeName = recipeName.replace('\\', '/').replace('-', '_');
+        int lastDotIndex = recipeName.lastIndexOf('.');
         return recipeName.substring(0, lastDotIndex).toLowerCase(Locale.ROOT);
     }
 
     public @Nullable ParsedRecipe parseRecipeFromConfig(String recipeFileName, BukkitConfigWrapper configWrapper) {
         YamlConfiguration recipeConfig = configWrapper.config();
-        String recipeId;
-        if (recipeConfig.contains("recipe_id")) {
-            recipeId = recipeConfig.getString("recipe_id");
-        } else {
+        String recipeId = recipeConfig.getString("recipe_id");
+        if (recipeId == null) {
             recipeId = recipeFileName;
         }
         String typeId = recipeConfig.getString("type");
         if (typeId == null) {
-            throw new RecipeLoadException("Unknown recipe type of " + recipeFileName + "(" + recipeId + "): " + null);
+            throw new RecipeLoadException("Unknown recipe type of " + recipeFileName + "(" + recipeId + "): null");
         }
         RecipeType recipeType = RecipeTypeRegistry.INSTANCE.getByKey(typeId);
         if (recipeType == null) {
@@ -256,17 +256,12 @@ public enum RecipeManager implements LifecycleTask {
         boolean result = recipeRegisterEvent.recipeRegister().registerRecipe(recipe, sync2Client);
         if (result) {
             craftorithmRecipes.put(recipeKey, parsed);
-            serverRecipeKeys.add(recipeKey);
+            addServerRecipeKey(recipeKey);
             recipeFileNameToKeyMap.put(recipeFileName, recipeKey);
-            if (recipeConfig.contains("group")) {
-                String groupId = recipeConfig.getString("group");
-                if (recipeGroupMap.containsKey(groupId)) {
-                    recipeGroupMap.get(groupId).addRecipe(recipe);
-                } else {
-                    RecipeGroup recipeGroup = new RecipeGroup(Objects.requireNonNull(groupId));
-                    recipeGroup.addRecipe(recipe);
-                    recipeGroupMap.put(groupId, recipeGroup);
-                }
+            String groupId = recipeConfig.getString("group");
+            if (groupId != null) {
+                recipeGroupMap.computeIfAbsent(groupId, RecipeGroup::new).addRecipe(recipe);
+                recipeToGroupMap.put(recipeKey, groupId);
             }
         } else {
             CrypticLib.warn("Register recipe " + recipeFileName + "(" + recipeKey + ") failed");
@@ -275,43 +270,51 @@ public enum RecipeManager implements LifecycleTask {
     }
 
     private void loadServerRecipeKeys() {
-        Iterator<Recipe> recipeIterator = Bukkit.recipeIterator();
         serverRecipeKeys.clear();
+        cachedServerRecipeKeyStrings = null;
+        Set<NamespacedKey> fastKeys = NmsRecipeAccessor.findImpl().getAllServerRecipeKeys();
+        if (fastKeys != null) {
+            serverRecipeKeys.addAll(fastKeys);
+            // 补充非 Bukkit 原生表里的插件自定义配方（如铁砧、26.3 之前的酿造）
+            serverRecipeKeys.addAll(craftorithmRecipes.keySet());
+            return;
+        }
+        Iterator<Recipe> recipeIterator = Bukkit.recipeIterator();
         while (recipeIterator.hasNext()) {
             //不知道为什么spigot 26.3酿造配方为什么没有实现toBukkitRecipe导致这里会报错
             try {
                 Recipe recipe = recipeIterator.next();
                 NamespacedKey recipeKey = getRecipeKey(recipe);
-                if (recipeKey != null)
+                if (recipeKey != null) {
                     serverRecipeKeys.add(recipeKey);
+                }
             } catch (Throwable throwable) {
-                CrypticLib.error("Error when load server recipe keys: <message>", Map.of("<message>", throwable.getMessage()));
+                CrypticLib.error("Error when load server recipe keys: <message>", Map.of("<message>", String.valueOf(throwable.getMessage())));
             }
         }
     }
 
     private void reloadDisabledRecipes() {
-        List<String> disabledRecipes = new ArrayList<>(DisabledRecipesConfig.RECIPES.value());
-        if (PluginConfigs.RECIPE_REMOVE_ALL_VANILLA_RECIPES.value()) {
-            //已收录的key用集合判定, 避免在不断增长的列表上做线性查找
-            Set<String> knownRecipeKeys = new HashSet<>(disabledRecipes);
-            for (NamespacedKey recipeKey : serverRecipeKeys) {
-                if (!recipeKey.getNamespace().equals(NamespacedKey.MINECRAFT)) {
-                    continue;
-                }
-                String recipeKeyStr = recipeKey.toString();
-                if (knownRecipeKeys.add(recipeKeyStr)) {
-                    disabledRecipes.add(recipeKeyStr);
-                }
-            }
-        }
-        for (String recipeKeyStr : disabledRecipes) {
+        List<String> configuredDisabled = DisabledRecipesConfig.RECIPES.value();
+        Set<NamespacedKey> keysToDisable = new LinkedHashSet<>(configuredDisabled.size());
+        for (String recipeKeyStr : configuredDisabled) {
             NamespacedKey recipeKey = NamespacedKey.fromString(recipeKeyStr);
             if (recipeKey == null) {
                 //非法键不能让整轮重载半途中断, 逐条告警后跳过
                 CrypticLib.warn("Invalid recipe key in disabled recipes: " + recipeKeyStr + ", skipped");
                 continue;
             }
+            keysToDisable.add(recipeKey);
+        }
+        if (PluginConfigs.RECIPE_REMOVE_ALL_VANILLA_RECIPES.value()) {
+            // 直接操作 NamespacedKey，避免对上千条原版配方做 toString() + fromString() 往返
+            for (NamespacedKey recipeKey : serverRecipeKeys) {
+                if (NamespacedKey.MINECRAFT.equals(recipeKey.getNamespace())) {
+                    keysToDisable.add(recipeKey);
+                }
+            }
+        }
+        for (NamespacedKey recipeKey : keysToDisable) {
             if (this.disabledRecipes.containsKey(recipeKey)) {
                 //如果已经在这里面，就说明已经禁用了，不再重复禁用
                 continue;
@@ -320,12 +323,12 @@ public enum RecipeManager implements LifecycleTask {
                 boolean result = disableRecipe(recipeKey, false, false);
                 if (!result) {
                     CrypticLib.warn(
-                        "Disable recipe <recipe_key> failed, please check is a valid recipe key!"
-                        , Map.of("<recipe_key>", recipeKeyStr)
+                        "Disable recipe <recipe_key> failed, please check is a valid recipe key!",
+                        Map.of("<recipe_key>", recipeKey.toString())
                     );
                 }
             } catch (Throwable throwable) {
-                CrypticLib.error("Failed to disable recipe " + recipeKeyStr, throwable);
+                CrypticLib.error("Failed to disable recipe " + recipeKey, throwable);
             }
         }
     }
@@ -345,48 +348,52 @@ public enum RecipeManager implements LifecycleTask {
 
     @Contract("null -> null")
     public @Nullable NamespacedKey getRecipeKey(Recipe recipe) {
-        if (recipe == null) {
-            return null;
+        if (recipe instanceof Keyed keyed) {
+            return keyed.getKey();
         }
-        if (!(recipe instanceof Keyed)) {
-            return null;
-        }
-        return ((Keyed) recipe).getKey();
+        return null;
     }
 
     /**
      * 禁用某配方
      * 会将指定配方从服务器里卸载,并存入配方垃圾箱
-     *
-     * @param recipeKey
-     * @param save
-     * @return
      */
     public boolean disableRecipe(NamespacedKey recipeKey, boolean save, boolean sync2Client) {
-        if (save)
+        if (save) {
             addDisabledRecipes2Config(recipeKey);
+        }
         Recipe recipe = getRecipe(recipeKey);
-        boolean result = unregisterRecipe(recipeKey, sync2Client);
+        boolean result = unregisterRecipe(recipeKey, recipe, sync2Client);
         if (result) {
-            disabledRecipes.put(recipeKey, recipe);
-            serverRecipeKeys.remove(recipeKey);
-            removeFromRecipeGroup(recipe);
+            if (recipe != null) {
+                disabledRecipes.put(recipeKey, recipe);
+            }
+            removeServerRecipeKey(recipeKey);
+            removeFromRecipeGroup(recipeKey, recipe);
         }
         return result;
     }
 
     /**
      * 把配方从所属配方组里摘掉, 组为空时一并移除。
-     * 配方组只在重载时整体重建, 单条移除/禁用必须同步清理, 否则 RecipeApi 会返回已失效的配方
+     * 利用反向索引 recipeToGroupMap 实现 O(1) 定位，禁用上千条原版配方时不再全表扫描分组。
      */
-    private void removeFromRecipeGroup(@Nullable Recipe recipe) {
-        if (recipe == null) {
+    private void removeFromRecipeGroup(@Nullable NamespacedKey recipeKey, @Nullable Recipe recipe) {
+        if (recipeKey == null || recipe == null || recipeGroupMap.isEmpty()) {
             return;
         }
-        NamespacedKey recipeKey = getRecipeKey(recipe);
-        if (recipeKey == null) {
+        String groupId = recipeToGroupMap.remove(recipeKey);
+        if (groupId != null) {
+            RecipeGroup group = recipeGroupMap.get(groupId);
+            if (group != null) {
+                group.removeRecipe(recipe);
+                if (group.isEmpty()) {
+                    recipeGroupMap.remove(groupId, group);
+                }
+            }
             return;
         }
+        // 兜底：若通过外部途径直接向 RecipeGroup 添加了配方，按原逻辑清理
         recipeGroupMap.entrySet().removeIf(entry -> {
             RecipeGroup recipeGroup = entry.getValue();
             if (!recipeGroup.contains(recipeKey)) {
@@ -401,17 +408,17 @@ public enum RecipeManager implements LifecycleTask {
      * 重新启用一个已经被禁用的配方
      */
     public boolean restoreDisabledRecipe(NamespacedKey recipeKey) {
-        if (!disabledRecipes.containsKey(recipeKey)) {
+        Recipe recipe = disabledRecipes.get(recipeKey);
+        if (recipe == null) {
             return false;
         }
-        Recipe recipe = disabledRecipes.get(recipeKey);
         boolean result = registerRecipe(recipe, true);
         if (!result) {
             CrypticLib.warn("Restore disabled recipe <recipe_key> failed!", Map.of("<recipe_key>", recipeKey.asString()));
             return false;
         }
         disabledRecipes.remove(recipeKey);
-        serverRecipeKeys.add(recipeKey);
+        addServerRecipeKey(recipeKey);
         CrypticLibBukkit.scheduler().async().submit(() ->
             updateDisabledRecipes(keys -> keys.remove(recipeKey.toString()))
         );
@@ -424,12 +431,14 @@ public enum RecipeManager implements LifecycleTask {
      * @param recipeKey 被禁用的配方Key
      */
     private void addDisabledRecipes2Config(NamespacedKey recipeKey) {
-        if (recipeKey.getNamespace().equals(NamespacedKey.MINECRAFT) && PluginConfigs.RECIPE_REMOVE_ALL_VANILLA_RECIPES.value())
+        if (recipeKey.getNamespace().equals(NamespacedKey.MINECRAFT) && PluginConfigs.RECIPE_REMOVE_ALL_VANILLA_RECIPES.value()) {
             return;
+        }
         CrypticLibBukkit.scheduler().async().submit(() -> updateDisabledRecipes(keys -> {
             String keyStr = recipeKey.toString();
-            if (!keys.contains(keyStr))
+            if (!keys.contains(keyStr)) {
                 keys.add(keyStr);
+            }
         }));
     }
 
@@ -446,11 +455,20 @@ public enum RecipeManager implements LifecycleTask {
         }
     }
 
+    private void addServerRecipeKey(NamespacedKey recipeKey) {
+        if (serverRecipeKeys.add(recipeKey)) {
+            cachedServerRecipeKeyStrings = null;
+        }
+    }
+
+    private void removeServerRecipeKey(NamespacedKey recipeKey) {
+        if (serverRecipeKeys.remove(recipeKey)) {
+            cachedServerRecipeKeyStrings = null;
+        }
+    }
+
     /**
      * 注册一个配方到服务器里
-     * @param recipe 要注册的配方
-     * @param sync2Client 是否同步到客户端
-     * @return 是否注册成功
      */
     private boolean registerRecipe(Recipe recipe, boolean sync2Client) {
         RecipeType recipeType = RecipeTypeRegistry.INSTANCE.typeOf(recipe);
@@ -458,20 +476,18 @@ public enum RecipeManager implements LifecycleTask {
     }
 
     /**
-     * 从服务器里卸载一个配方
-     * @param recipeKey 要删除的配方key
-     * @param sync2Client 是否同步到客户端
-     * @return 是否卸载成功
+     * 从服务器里卸载一个配方（复用调用方已取得的 Recipe，避免二次查询 Bukkit.getRecipe）
      */
-    private boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        Recipe recipe = getRecipe(recipeKey);
+    private boolean unregisterRecipe(NamespacedKey recipeKey, @Nullable Recipe recipe, boolean sync2Client) {
         RecipeType recipeType = RecipeTypeRegistry.INSTANCE.typeOf(recipe);
         return recipeType.recipeRegistrar().unregisterRecipe(recipeKey, sync2Client);
     }
 
     public boolean removeCraftorithmRecipe(String recipeId, boolean deleteFile, boolean sync2Client) {
         NamespacedKey recipeKey = new NamespacedKey(Craftorithm.instance(), recipeId);
-        boolean result = unregisterRecipe(recipeKey, sync2Client);
+        ParsedRecipe existing = craftorithmRecipes.get(recipeKey);
+        Recipe targetRecipe = existing != null ? existing.recipe() : Bukkit.getRecipe(recipeKey);
+        boolean result = unregisterRecipe(recipeKey, targetRecipe, sync2Client);
         if (result) {
             ResultProcessorManager.INSTANCE.removeRecipeProcessors(recipeKey);
             WorldConditionHandler.INSTANCE.removeRecipe(recipeKey);
@@ -479,10 +495,10 @@ public enum RecipeManager implements LifecycleTask {
             FakeResultDataHandler.INSTANCE.removeRecipe(recipeKey);
             AutoDiscoverHandler.INSTANCE.removeRecipe(recipeKey);
             ParsedRecipe removed = craftorithmRecipes.remove(recipeKey);
-            serverRecipeKeys.remove(recipeKey);
+            removeServerRecipeKey(recipeKey);
             if (removed != null) {
                 recipeFileNameToKeyMap.remove(removed.recipeFileName());
-                removeFromRecipeGroup(removed.recipe());
+                removeFromRecipeGroup(recipeKey, removed.recipe());
                 if (deleteFile) {
                     BukkitConfigWrapper configWrapper = removed.configWrapper();
                     CrypticLibBukkit.scheduler().async().submit(configWrapper::deleteConfigFile);
@@ -494,9 +510,6 @@ public enum RecipeManager implements LifecycleTask {
 
     /**
      * 查看某名字的配方是否存在
-     *
-     * @param recipeName 需要查询的配方名字
-     * @return 是否存在
      */
     public boolean containsRecipe(String recipeName) {
         NamespacedKey recipeKey = new NamespacedKey(Craftorithm.instance(), recipeName);
@@ -505,9 +518,6 @@ public enum RecipeManager implements LifecycleTask {
 
     /**
      * 检查某配方是否存在
-     *
-     * @param recipeKey
-     * @return
      */
     public boolean containsRecipe(NamespacedKey recipeKey) {
         if (craftorithmRecipes.containsKey(recipeKey)) {
@@ -535,10 +545,14 @@ public enum RecipeManager implements LifecycleTask {
     }
 
     public List<Map.Entry<NamespacedKey, Recipe>> getRecipesByType(RecipeType type) {
-        return craftorithmRecipes.entrySet().stream()
-            .filter(entry -> type.isThisType(entry.getValue().recipe()))
-            .map(entry -> Map.entry(entry.getKey(), entry.getValue().recipe()))
-            .toList();
+        List<Map.Entry<NamespacedKey, Recipe>> result = new ArrayList<>();
+        for (Map.Entry<NamespacedKey, ParsedRecipe> entry : craftorithmRecipes.entrySet()) {
+            ParsedRecipe parsed = entry.getValue();
+            if (parsed.recipeType().equals(type) || type.isThisType(parsed.recipe())) {
+                result.add(Map.entry(entry.getKey(), parsed.recipe()));
+            }
+        }
+        return List.copyOf(result);
     }
 
     public @Unmodifiable Map<NamespacedKey, ParsedRecipe> craftorithmRecipes() {
@@ -561,22 +575,36 @@ public enum RecipeManager implements LifecycleTask {
     /**
      * 获取配方相关的配置文件
      * 若不是由Craftorithm添加的配方,可能没有相关文件
-     *
-     * @param recipeKey 配方key
      */
     public @Nullable YamlConfiguration getRecipeConfig(NamespacedKey recipeKey) {
         ParsedRecipe parsed = craftorithmRecipes.get(recipeKey);
-        if (parsed == null)
-            return null;
-        return parsed.configWrapper().config();
+        return parsed != null ? parsed.configWrapper().config() : null;
     }
 
     public List<String> getRecipeGroups() {
-        return recipeGroupMap.keySet().stream().toList();
+        return List.copyOf(recipeGroupMap.keySet());
     }
 
     public @Unmodifiable Set<NamespacedKey> serverRecipeKeys() {
         return lazyServerRecipeKeysView.get();
+    }
+
+    /**
+     * 返回缓存的服务器配方 key 字符串只读视图（惰性构建并在配方变更时失效），
+     * 供进退服同步与命令补全复用，避免反复对上千条 key 执行 {@link NamespacedKey#toString()}。
+     */
+    public @Unmodifiable Set<String> serverRecipeKeyStrings() {
+        Set<String> cached = cachedServerRecipeKeyStrings;
+        if (cached != null) {
+            return cached;
+        }
+        Set<String> built = new HashSet<>(Math.max(16, (int) (serverRecipeKeys.size() / 0.75f) + 1));
+        for (NamespacedKey key : serverRecipeKeys) {
+            built.add(key.toString());
+        }
+        Set<String> unmodifiable = Collections.unmodifiableSet(built);
+        cachedServerRecipeKeyStrings = unmodifiable;
+        return unmodifiable;
     }
 
     public @Unmodifiable Set<NamespacedKey> disableRecipeKeys() {

@@ -2,7 +2,6 @@ package pers.yufiria.craftorithm.recipe;
 
 import crypticlib.MinecraftVersion;
 import crypticlib.lang.node.StringLang;
-import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.*;
@@ -19,7 +18,7 @@ import pers.yufiria.craftorithm.recipe.register.BukkitRecipeRegistrar;
 import pers.yufiria.craftorithm.recipe.register.RecipeRegistrar;
 
 import java.util.Locale;
-import java.util.function.Function;
+import java.util.function.Predicate;
 
 public enum SimpleRecipeTypes implements RecipeType {
 
@@ -36,17 +35,7 @@ public enum SimpleRecipeTypes implements RecipeType {
                 return null;
             }
         },
-        new RecipeRegistrar() {
-            @Override
-            public boolean registerRecipe(Recipe recipe, boolean sync2Client) {
-                return BukkitRecipeRegistrar.INSTANCE.registerRecipe(recipe, sync2Client);
-            }
-
-            @Override
-            public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-                return BukkitRecipeRegistrar.INSTANCE.unregisterRecipe(recipeKey, sync2Client);
-            }
-        },
+        BukkitRecipeRegistrar.INSTANCE,
         recipe -> false,
         null,
         0),
@@ -121,8 +110,9 @@ public enum SimpleRecipeTypes implements RecipeType {
             if (recipe instanceof BrewingRecipe) {
                 return true;
             }
-            if (MinecraftVersion.current().before(MinecraftVersion.V26_3))
+            if (MinecraftVersion.current().before(MinecraftVersion.V26_3)) {
                 return false;
+            }
             return recipe instanceof org.bukkit.inventory.BrewingRecipe;
         },
         Languages.RECIPE_TYPE_NAME_VANILLA_BREWING,
@@ -138,22 +128,22 @@ public enum SimpleRecipeTypes implements RecipeType {
     private final String typeKey;
     private final RecipeParser<?> recipeParser;
     private final RecipeRegistrar recipeRegistrar;
-    private final Function<Recipe, Boolean> isThisTypeFunction;
+    private final Predicate<Recipe> isThisTypePredicate;
     private final StringLang recipeNameLang;
-    private final @Range(from = 0, to = 256) Integer typeId;
+    private final @Range(from = 0, to = 256) int typeId;
 
     SimpleRecipeTypes(
         String typeKey,
         RecipeParser<?> recipeParser,
         RecipeRegistrar recipeRegistrar,
-        Function<Recipe, Boolean> isThisTypeFunction,
+        Predicate<Recipe> isThisTypePredicate,
         StringLang recipeNameLang,
-        @Range(from = 0, to = 256) Integer typeId
+        @Range(from = 0, to = 256) int typeId
     ) {
         this.typeKey = typeKey;
         this.recipeParser = recipeParser;
         this.recipeRegistrar = recipeRegistrar;
-        this.isThisTypeFunction = isThisTypeFunction;
+        this.isThisTypePredicate = isThisTypePredicate;
         this.recipeNameLang = recipeNameLang;
         this.typeId = typeId;
     }
@@ -180,23 +170,17 @@ public enum SimpleRecipeTypes implements RecipeType {
 
     @Override
     public boolean isThisType(Recipe recipe) {
-        return isThisTypeFunction.apply(recipe);
+        return isThisTypePredicate.test(recipe);
     }
 
     @Override
     public @Nullable String getLocalizedName(@NotNull Player player) {
-        if (recipeNameLang != null) {
-            return recipeNameLang.value(player);
-        }
-        return null;
+        return recipeNameLang != null ? recipeNameLang.value(player) : null;
     }
 
     @Override
     public @Nullable String getLocalizedName(@NotNull Locale locale) {
-        if (recipeNameLang != null) {
-            return recipeNameLang.value(locale);
-        }
-        return null;
+        return recipeNameLang != null ? recipeNameLang.value(locale) : null;
     }
 
 }

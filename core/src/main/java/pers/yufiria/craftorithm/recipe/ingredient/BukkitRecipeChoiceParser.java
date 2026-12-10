@@ -1,5 +1,7 @@
 package pers.yufiria.craftorithm.recipe.ingredient;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import crypticlib.util.MaterialHelper;
 import org.bukkit.Material;
@@ -57,18 +59,7 @@ public enum BukkitRecipeChoiceParser implements RecipeChoiceParser {
                     if (itemPack == null) {
                         throw new RecipeLoadException(packId + " is not a valid item pack");
                     }
-                    boolean allVanilla = true;
-                    for (NamespacedItemId itemId : itemPack.itemIds()) {
-                        if (!itemId.namespace().equals("minecraft")) {
-                            allVanilla = false;
-                            break;
-                        }
-                    }
-                    if (allVanilla) {
-                        bukkitChoice = new RecipeChoice.MaterialChoice(itemPack.items().stream().map(ItemStack::getType).toList());
-                    } else {
-                        bukkitChoice = new RecipeChoice.ExactChoice(itemPack.items());
-                    }
+                    bukkitChoice = toItemPackChoice(itemPack);
                     break;
                 default:
                     ItemStack item = ItemManager.INSTANCE.matchItem(NamespacedItemIdStack.fromString(choiceStr))
@@ -80,5 +71,24 @@ public enum BukkitRecipeChoiceParser implements RecipeChoiceParser {
             }
         }
         return bukkitChoice;
+    }
+
+    static RecipeChoice toItemPackChoice(ItemPack itemPack) {
+        boolean allVanilla = true;
+        for (NamespacedItemId itemId : itemPack.itemIds()) {
+            if (!itemId.isVanillaItem()) {
+                allVanilla = false;
+                break;
+            }
+        }
+        List<ItemStack> items = itemPack.items();
+        if (allVanilla) {
+            List<Material> materials = new ArrayList<>(items.size());
+            for (ItemStack stack : items) {
+                materials.add(stack.getType());
+            }
+            return new RecipeChoice.MaterialChoice(materials);
+        }
+        return new RecipeChoice.ExactChoice(items);
     }
 }

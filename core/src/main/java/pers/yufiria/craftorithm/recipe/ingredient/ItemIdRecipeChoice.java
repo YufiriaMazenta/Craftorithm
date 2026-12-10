@@ -4,19 +4,17 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.RecipeChoice;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.item.ItemGroup;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.item.NamespacedItemId;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class ItemIdRecipeChoice implements CustomRecipeChoice, ItemIdIngredientMatcher {
 
     private final RecipeChoice bukkitChoice;
-    private final Collection<NamespacedItemId> ingredients;
+    private final CompiledItemIdMatcher matcher;
     /**
      * 该材料引用的物品组ID, 如tag:minecraft:planks或item_pack:my_pack, 非物品组材料为null
      */
@@ -27,40 +25,42 @@ public class ItemIdRecipeChoice implements CustomRecipeChoice, ItemIdIngredientM
     }
 
     public ItemIdRecipeChoice(RecipeChoice bukkitChoice, @Nullable String itemGroupId) {
-        this(bukkitChoice, itemGroupId, resolveIngredients(bukkitChoice));
+        this(bukkitChoice, itemGroupId, resolveMatcher(bukkitChoice));
     }
 
     /**
-     * 复用已解析材料集合的构造, 供 {@link #clone()} 使用。
-     * ingredients 是不可修改副本且元素不可变, 可以直接共享
+     * 复用已编译匹配器的构造, 供 {@link #clone()} 与解析器直接构造使用。
+     * matcher 完全不可变, 可以直接共享
      */
-    private ItemIdRecipeChoice(RecipeChoice bukkitChoice, @Nullable String itemGroupId, Collection<NamespacedItemId> ingredients) {
+    ItemIdRecipeChoice(RecipeChoice bukkitChoice, @Nullable String itemGroupId, CompiledItemIdMatcher matcher) {
         this.bukkitChoice = bukkitChoice;
         this.itemGroupId = itemGroupId;
-        this.ingredients = ingredients;
+        this.matcher = matcher;
     }
 
-    private static Collection<NamespacedItemId> resolveIngredients(RecipeChoice bukkitChoice) {
-        Collection<NamespacedItemId> ingredients;
+    private static CompiledItemIdMatcher resolveMatcher(RecipeChoice bukkitChoice) {
         if (bukkitChoice instanceof MaterialChoice materialChoice) {
-            ingredients = materialChoice.getChoices().stream().map(NamespacedItemId::fromMaterial).collect(Collectors.toList());
+            return CompiledItemIdMatcher.ofMaterials(materialChoice.getChoices());
         } else if (bukkitChoice instanceof ExactChoice exactChoice) {
-            ingredients = exactChoice.getChoices().stream().map(item -> {
+            List<ItemStack> choices = exactChoice.getChoices();
+            List<NamespacedItemId> ids = new ArrayList<>(choices.size());
+            for (ItemStack item : choices) {
                 NamespacedItemIdStack namespacedItemIdStack = ItemManager.INSTANCE.matchItemIdOrCreate(item, true);
-                return Objects.requireNonNull(namespacedItemIdStack).itemId();
-            }).collect(Collectors.toList());
+                ids.add(Objects.requireNonNull(namespacedItemIdStack).itemId());
+            }
+            return CompiledItemIdMatcher.ofItemIds(ids);
         } else {
             throw new IllegalArgumentException("Cannot use " + bukkitChoice.getClass().getName() + " as a bukkit recipe choice");
         }
-        if (ingredients.size() > PluginConfigs.INGREDIENT_USE_SET_THRESHOLD.value()) {
-            return Set.copyOf(ingredients);
-        }
-        return List.copyOf(ingredients);
     }
 
     @Override
     public RecipeChoice bukkitChoice() {
         return bukkitChoice;
+    }
+
+    public CompiledItemIdMatcher compiledMatcher() {
+        return matcher;
     }
 
     @Override
@@ -81,17 +81,23 @@ public class ItemIdRecipeChoice implements CustomRecipeChoice, ItemIdIngredientM
         return new ItemIdRecipeChoice(
             bukkitChoice.clone(),
             itemGroupId,
-            ingredients
+            matcher
         );
     }
 
     @Override
+    public boolean matches(@NotNull ItemStack item) {
+        return matcher.matches(item);
+    }
+
+    @Override
     public boolean test(@NotNull ItemStack itemStack) {
-        return ItemIdIngredientMatcher.super.matches(itemStack);
+        return matcher.matches(itemStack);
     }
 
     @Override
     public Collection<NamespacedItemId> itemIds() {
-        return ingredients;
+        return matcher.itemIds();
     }
+
 }

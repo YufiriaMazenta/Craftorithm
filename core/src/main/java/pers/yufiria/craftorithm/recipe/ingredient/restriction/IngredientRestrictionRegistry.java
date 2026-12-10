@@ -65,4 +65,8 @@ public enum IngredientRestrictionRegistry {
     public @NotNull Map<String, IngredientRestrictionRuleFactory> factories() {
         return Map.copyOf(factories);
     }
+
+    public boolean isEmpty() {
+        return factories.isEmpty();
+    }
 }

@@ -50,7 +50,9 @@ public enum WorldConditionHandler implements Listener, LifecycleTask {
     }
 
     public void removeRecipe(NamespacedKey key) {
-        recipeWorldRules.remove(key);
+        if (!recipeWorldRules.isEmpty()) {
+            recipeWorldRules.remove(key);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -79,7 +81,10 @@ public enum WorldConditionHandler implements Listener, LifecycleTask {
     }
 
     public boolean canRecipeUse(NamespacedKey recipeKey, World world) {
-        //如果没有相关设置，默认即为允许所有世界合成
+        //如果没有任何配方配置了世界条件，直接零查表放行
+        if (recipeWorldRules.isEmpty()) {
+            return true;
+        }
         WorldRule rule = recipeWorldRules.get(recipeKey);
         return rule == null || rule.test(world);
     }
