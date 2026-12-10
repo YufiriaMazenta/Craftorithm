@@ -43,7 +43,7 @@ public interface NmsBrewingRecipe<NmsItem> extends NmsRecipe<BukkitBrewingInput>
         if (!inputChoice().test(bukkitInput)) {
             return false;
         }
-        return ItemManager.INSTANCE.canCraft(new ItemStack[]{bukkitInput, bukkitReagent}, recipeKey());
+        return ItemManager.INSTANCE.canCraft(bukkitInput, bukkitReagent, recipeKey());
     }
 
     @Override
@@ -59,7 +59,7 @@ public interface NmsBrewingRecipe<NmsItem> extends NmsRecipe<BukkitBrewingInput>
         if (!inputChoice().test(input)) {
             return false;
         }
-        return ItemManager.INSTANCE.canCraft(new ItemStack[]{input, reagent}, recipeKey());
+        return ItemManager.INSTANCE.canCraft(input, reagent, recipeKey());
     }
 
 }

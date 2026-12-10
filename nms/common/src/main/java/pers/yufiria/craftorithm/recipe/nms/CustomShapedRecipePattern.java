@@ -219,7 +219,7 @@ public class CustomShapedRecipePattern {
             if (ingredientCount == 1 && tryNormal) {
                 ItemStack single = adapter.mirrorInputSlot(input, firstOccupiedIndex);
                 return choices[firstOccupiedIndex].test(single)
-                    && ItemManager.INSTANCE.canCraft(new ItemStack[]{single}, recipeKey);
+                    && ItemManager.INSTANCE.canCraft(single, recipeKey);
             }
             ItemStack[] mirrors = new ItemStack[size];
             if (tryNormal && testMaskedSince1_21(input, adapter, choices, mirrors)) {

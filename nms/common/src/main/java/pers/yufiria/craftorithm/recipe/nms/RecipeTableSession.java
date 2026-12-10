@@ -1,6 +1,8 @@
 package pers.yufiria.craftorithm.recipe.nms;
 
 import crypticlib.CrypticLib;
+import org.bukkit.NamespacedKey;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -181,6 +183,28 @@ public final class RecipeTableSession<T> {
             publisher.accept(new ArrayList<>(table.values()));
             return true;
         }
+    }
+
+    /**
+     * 直接从服务端配方表快照提取全部 Bukkit {@link NamespacedKey}，避免逐条物化 Bukkit Recipe 对象
+     */
+    public Set<NamespacedKey> snapshotBukkitKeys() {
+        Collection<T> values = snapshotter.get();
+        Set<NamespacedKey> keys = HashSet.newHashSet(values.size());
+        for (T value : values) {
+            NamespacedKey key = parseNmsKey(keyOf.apply(value));
+            if (key != null) {
+                keys.add(key);
+            }
+        }
+        return keys;
+    }
+
+    public static @Nullable NamespacedKey parseNmsKey(Object key) {
+        if (key == null) {
+            return null;
+        }
+        return NamespacedKey.fromString(displayKey(key));
     }
 
     /**

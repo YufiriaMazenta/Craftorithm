@@ -21,6 +21,8 @@ import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 
+import java.util.Set;
+
 /**
  * 对26.3的酿造配方进行的额外适配
  */
@@ -82,6 +84,11 @@ public enum NmsRecipeAccessor260300 implements NmsRecipeAccessor, LifecycleTask 
         serverPlayer.connection.send(recipePacket);
         serverPlayer.getRecipeBook().sendInitialRecipeBook(serverPlayer);
         return true;
+    }
+
+    @Override
+    public Set<NamespacedKey> getAllServerRecipeKeys() {
+        return NmsRecipeAccessor260100.INSTANCE.getAllServerRecipeKeys();
     }
 
     @Override

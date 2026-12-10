@@ -79,7 +79,7 @@ public interface NmsSmithingRecipe<NmsItem> extends NmsRecipe<BukkitSmithingInpu
                 return false;
             }
         }
-        return ItemManager.INSTANCE.canCraft(new ItemStack[]{bukkitTemplate, bukkitBase, bukkitAddition}, recipeKey());
+        return ItemManager.INSTANCE.canCraft(bukkitTemplate, bukkitBase, bukkitAddition, recipeKey());
     }
 
     @Override
@@ -95,7 +95,7 @@ public interface NmsSmithingRecipe<NmsItem> extends NmsRecipe<BukkitSmithingInpu
             || !NmsRecipeMatchUtils.testChoice(additionChoice(), addition)) {
             return false;
         }
-        return ItemManager.INSTANCE.canCraft(new ItemStack[]{template, base, addition}, recipeKey());
+        return ItemManager.INSTANCE.canCraft(template, base, addition, recipeKey());
     }
 
 }

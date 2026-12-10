@@ -5,6 +5,8 @@ import org.bukkit.inventory.Recipe;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 
+import java.util.Set;
+
 /**
  * 基于 {@link RecipeTableSession} 整表替换机制的 {@link NmsRecipeAccessor} 公共骨架
  * <p>
@@ -56,6 +58,11 @@ public interface SessionBackedRecipeAccessor<H, K> extends NmsRecipeAccessor {
             RecipeSyncManager.INSTANCE.onRecipesChanged();
         }
         return removed;
+    }
+
+    @Override
+    default Set<NamespacedKey> getAllServerRecipeKeys() {
+        return recipeTable().snapshotBukkitKeys();
     }
 
 }

@@ -43,7 +43,7 @@ public interface NmsShapelessRecipe<NmsInput> extends NmsCraftingRecipe<NmsInput
                 if (!isInputSlotEmpty(input, slot)) {
                     ItemStack single = mirrorInputSlot(input, slot);
                     return ingredients.get(0).test(single)
-                        && ItemManager.INSTANCE.canCraft(new ItemStack[]{single}, recipeKey());
+                        && ItemManager.INSTANCE.canCraft(single, recipeKey());
                 }
             }
             return false;

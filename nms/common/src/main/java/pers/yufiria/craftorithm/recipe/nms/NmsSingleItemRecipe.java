@@ -33,7 +33,7 @@ public interface NmsSingleItemRecipe<NmsItem> extends NmsRecipe<ItemStack> {
         if (!ingredientChoice().test(bukkitInput)) {
             return false;
         }
-        return ItemManager.INSTANCE.canCraft(new ItemStack[]{bukkitInput}, recipeKey());
+        return ItemManager.INSTANCE.canCraft(bukkitInput, recipeKey());
     }
 
     @Override
@@ -44,7 +44,7 @@ public interface NmsSingleItemRecipe<NmsItem> extends NmsRecipe<ItemStack> {
         if (!ingredientChoice().test(input)) {
             return false;
         }
-        return ItemManager.INSTANCE.canCraft(new ItemStack[]{input}, recipeKey());
+        return ItemManager.INSTANCE.canCraft(input, recipeKey());
     }
 
 }

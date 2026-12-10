@@ -20,12 +20,17 @@ import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.craftbukkit.inventory.CraftRecipe;
 import org.bukkit.craftbukkit.inventory.CraftStonecuttingRecipe;
 import org.bukkit.craftbukkit.inventory.CraftTransmuteRecipe;
+import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.inventory.*;
 import org.spigotmc.AsyncCatcher;
 import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.util.IngredientUtils;
+
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 
 @LifecycleTaskConfig(schedules = @LifecycleSchedule(phase = LifecyclePhase.LOAD))
 public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask {
@@ -140,6 +145,16 @@ public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask 
         serverPlayer.connection.send(recipePacket);
         serverPlayer.getRecipeBook().sendInitialRecipeBook(serverPlayer);
         return true;
+    }
+
+    @Override
+    public Set<NamespacedKey> getAllServerRecipeKeys() {
+        Collection<RecipeHolder<?>> values = MinecraftServer.getServer().getRecipeManager().recipes.byType.values();
+        Set<NamespacedKey> keys = HashSet.newHashSet(values.size());
+        for (RecipeHolder<?> holder : values) {
+            keys.add(CraftNamespacedKey.fromMinecraft(holder.id().identifier()));
+        }
+        return keys;
     }
 
     @Override

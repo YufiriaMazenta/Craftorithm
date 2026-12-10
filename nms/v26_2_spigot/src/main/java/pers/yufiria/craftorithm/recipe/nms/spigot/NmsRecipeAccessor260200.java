@@ -24,6 +24,8 @@ import org.spigotmc.AsyncCatcher;
 import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 
+import java.util.Set;
+
 @LifecycleTaskConfig(schedules = @LifecycleSchedule(phase = LifecyclePhase.LOAD))
 public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask {
 
@@ -89,6 +91,11 @@ public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask 
         serverPlayer.connection.send(recipePacket);
         serverPlayer.getRecipeBook().sendInitialRecipeBook(serverPlayer);
         return true;
+    }
+
+    @Override
+    public Set<NamespacedKey> getAllServerRecipeKeys() {
+        return NmsRecipeAccessor260100.INSTANCE.getAllServerRecipeKeys();
     }
 
     @Override
