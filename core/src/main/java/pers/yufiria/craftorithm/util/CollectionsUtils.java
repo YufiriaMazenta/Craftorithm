@@ -8,10 +8,10 @@ import java.util.function.Predicate;
 public class CollectionsUtils {
 
     public static Map<String, String> newStringHashMap(String... str) {
-        Map<String, String> hashMap = new HashMap<>();
-        if (str.length % 2 != 0) {
+        if ((str.length & 1) != 0) {
             throw new IllegalArgumentException("Must be an even number of arguments");
         }
+        Map<String, String> hashMap = HashMap.newHashMap(str.length >> 1);
         for (int i = 0; i < str.length; i += 2) {
             hashMap.put(str[i], str[i + 1]);
         }
@@ -25,12 +25,21 @@ public class CollectionsUtils {
      * @param isEmpty 判断元素是否为空的谓词
      */
     public static <T> void trimEmptyRows(List<List<T>> grid, Predicate<T> isEmpty) {
-        while (!grid.isEmpty() && grid.getFirst().stream().allMatch(isEmpty)) {
+        while (!grid.isEmpty() && isRowEmpty(grid.getFirst(), isEmpty)) {
             grid.removeFirst();
         }
-        while (!grid.isEmpty() && grid.getLast().stream().allMatch(isEmpty)) {
+        while (!grid.isEmpty() && isRowEmpty(grid.getLast(), isEmpty)) {
             grid.removeLast();
         }
+    }
+
+    private static <T> boolean isRowEmpty(List<T> row, Predicate<T> isEmpty) {
+        for (int i = 0, size = row.size(); i < size; i++) {
+            if (!isEmpty.test(row.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -40,38 +49,38 @@ public class CollectionsUtils {
      * @param isEmpty 判断元素是否为空的谓词
      */
     public static <T> void trimEmptyColumns(List<List<T>> grid, Predicate<T> isEmpty) {
-        if (grid.isEmpty()) {
+        int rowCount = grid.size();
+        if (rowCount == 0) {
             return;
         }
-        int maxCol = grid.stream().mapToInt(List::size).max().orElse(0);
-        int firstNonEmpty = -1;
-        for (int col = 0; col < maxCol; col++) {
-            int finalCol = col;
-            boolean allEmpty = grid.stream().allMatch(row -> finalCol >= row.size() || isEmpty.test(row.get(finalCol)));
-            if (!allEmpty) {
-                firstNonEmpty = col;
-                break;
+        int firstNonEmpty = Integer.MAX_VALUE;
+        int lastNonEmpty = -1;
+        for (int r = 0; r < rowCount; r++) {
+            List<T> row = grid.get(r);
+            int rowSize = row.size();
+            for (int c = 0; c < rowSize; c++) {
+                if (!isEmpty.test(row.get(c))) {
+                    if (c < firstNonEmpty) {
+                        firstNonEmpty = c;
+                    }
+                    if (c > lastNonEmpty) {
+                        lastNonEmpty = c;
+                    }
+                }
             }
         }
-        if (firstNonEmpty == -1) {
+        if (lastNonEmpty < 0) {
             grid.clear();
             return;
         }
-        int lastNonEmpty = -1;
-        for (int col = maxCol - 1; col >= 0; col--) {
-            int finalCol = col;
-            boolean allEmpty = grid.stream().allMatch(row -> finalCol >= row.size() || isEmpty.test(row.get(finalCol)));
-            if (!allEmpty) {
-                lastNonEmpty = col;
-                break;
-            }
-        }
-        for (List<T> row : grid) {
-            if (row.size() > lastNonEmpty + 1) {
-                row.subList(lastNonEmpty + 1, row.size()).clear();
+        for (int r = 0; r < rowCount; r++) {
+            List<T> row = grid.get(r);
+            int rowSize = row.size();
+            if (rowSize > lastNonEmpty + 1) {
+                row.subList(lastNonEmpty + 1, rowSize).clear();
             }
             if (firstNonEmpty > 0) {
-                row.subList(0, firstNonEmpty).clear();
+                row.subList(0, Math.min(firstNonEmpty, row.size())).clear();
             }
         }
     }

@@ -8,43 +8,46 @@ import pers.yufiria.craftorithm.recipe.anvil.AnvilRecipe;
 import pers.yufiria.craftorithm.ui.display.RecipeDisplayMenu;
 import pers.yufiria.craftorithm.ui.icon.ActionIcon;
 import pers.yufiria.craftorithm.ui.icon.IconParser;
+import pers.yufiria.craftorithm.ui.icon.ItemDisplayIcon;
 
 import java.util.Map;
 
 public class AnvilDisplayMenu extends RecipeDisplayMenu<AnvilRecipe> {
 
+    private final String costLevelStr;
+    private final Map<String, String> textReplaceMap;
+
     public AnvilDisplayMenu(@NotNull Player player, AnvilRecipe anvilRecipe) {
-        super(
-            player,
-            anvilRecipe
-        );
-        setDisplay(loadMenuDisplay(
-            AnvilDisplayConfig.TITLE.value(),
-            AnvilDisplayConfig.LAYOUT.value(),
-            AnvilDisplayConfig.ICONS.value()
+        super(player, anvilRecipe);
+        this.costLevelStr = String.valueOf(anvilRecipe.costLevel());
+        this.textReplaceMap = Map.of("<level>", this.costLevelStr);
+        setDisplay(loadCachedMenuDisplay(
+            AnvilDisplayConfig.class,
+            AnvilDisplayConfig.TITLE,
+            AnvilDisplayConfig.LAYOUT,
+            AnvilDisplayConfig.ICONS
         ));
     }
 
     @Override
     public String parsedMenuTitle() {
-        return replaceCostLevel(super.parsedMenuTitle());
+        return super.parsedMenuTitle().replace("<level>", costLevelStr);
     }
 
     @Override
     public void preprocessIconWhenUpdateLayout(Integer slot, @NotNull Icon icon) {
         if (icon instanceof ActionIcon actionIcon) {
-            actionIcon.setTextReplaceMap(Map.of("<level>", recipe.costLevel() + ""));
+            actionIcon.setTextReplaceMap(textReplaceMap);
         }
-        applyIconType(icon, Map.of(
-            AnvilDisplayIconParser.ICON_TYPE_BASE,
-            itemDisplayIcon -> itemDisplayIcon.setDisplayItem(recipe.base().getItemStack()),
-            AnvilDisplayIconParser.ICON_TYPE_ADDITION,
-            itemDisplayIcon -> itemDisplayIcon.setDisplayItem(recipe.addition().getItemStack())
-        ));
+        super.preprocessIconWhenUpdateLayout(slot, icon);
     }
 
-    private String replaceCostLevel(String originText) {
-        return originText.replace("<level>", recipe.costLevel() + "");
+    @Override
+    protected void applyCustomIconType(@NotNull String iconType, @NotNull ItemDisplayIcon itemDisplayIcon) {
+        switch (iconType) {
+            case AnvilDisplayIconParser.ICON_TYPE_BASE -> itemDisplayIcon.setDisplayItem(recipe.base().getItemStack());
+            case AnvilDisplayIconParser.ICON_TYPE_ADDITION -> itemDisplayIcon.setDisplayItem(recipe.addition().getItemStack());
+        }
     }
 
     @Override

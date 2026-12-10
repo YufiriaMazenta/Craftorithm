@@ -5,7 +5,6 @@ import crypticlib.Invoker;
 import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
 import crypticlib.perm.PermInfo;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -22,7 +21,6 @@ import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public final class RecipeBookCommand extends AbstractSubcommand {
 
@@ -30,6 +28,7 @@ public final class RecipeBookCommand extends AbstractSubcommand {
 
     private static final String FLAG_PLAYER = "--player";
     private static final String FLAG_TYPE = "--type";
+    private static final List<String> ALL_FLAGS = List.of(FLAG_PLAYER, FLAG_TYPE);
 
     private RecipeBookCommand() {
         super(
@@ -45,20 +44,10 @@ public final class RecipeBookCommand extends AbstractSubcommand {
     public void execute(@NotNull CommandContext context) {
         Invoker invoker = context.invoker();
         List<String> args = context.args();
-        // Resolve target player
-        Player target;
         String playerName = CommandUtils.parseFlag(args, FLAG_PLAYER);
-        if (playerName != null) {
-            target = Bukkit.getPlayerExact(playerName);
-            if (target == null) {
-                LangUtils.sendLang(invoker, Languages.COMMAND_UNKNOWN_PLAYER, Map.of("<player_name>", playerName));
-                return;
-            }
-        } else {
-            target = PlayerUtils.resolveInvokerPlayer(invoker);
-            if (target == null) {
-                return;
-            }
+        Player target = CommandUtils.resolveTargetPlayer(invoker, playerName, true, Languages.COMMAND_UNKNOWN_PLAYER);
+        if (target == null) {
+            return;
         }
 
         String typeKey = CommandUtils.parseFlag(args, FLAG_TYPE);
@@ -77,35 +66,38 @@ public final class RecipeBookCommand extends AbstractSubcommand {
         });
     }
 
-
     @Override
     public @Nullable List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
-            return Arrays.asList(FLAG_PLAYER, FLAG_TYPE);
+            return ALL_FLAGS;
         }
 
         String lastArg = args.get(args.size() - 2);
-        switch (lastArg.toLowerCase(Locale.ROOT)) {
-            case FLAG_PLAYER:
-                return PlayerUtils.onlinePlayerNames();
-            case FLAG_TYPE:
-                List<String> typeSuggestions = RecipeManager.INSTANCE.getRecipeTypes().stream()
-                    .filter(type -> type.typeId() != 0) // 过滤掉UNKNOWN类型
-                    .map(RecipeType::typeKey)
-                    .collect(Collectors.toList());
+        return switch (lastArg.toLowerCase(Locale.ROOT)) {
+            case FLAG_PLAYER -> PlayerUtils.onlinePlayerNames();
+            case FLAG_TYPE -> {
+                Collection<RecipeType> types = RecipeManager.INSTANCE.getRecipeTypes();
+                List<String> typeSuggestions = new ArrayList<>(types.size() + 1);
+                for (RecipeType type : types) {
+                    if (type.typeId() != 0) {
+                        typeSuggestions.add(type.typeKey());
+                    }
+                }
                 typeSuggestions.add("all");
-                return typeSuggestions;
-            default:
-                List<String> suggestions = new ArrayList<>();
+                yield typeSuggestions;
+            }
+            default -> {
+                List<String> suggestions = new ArrayList<>(2);
                 if (!CommandUtils.hasFlag(args, FLAG_PLAYER)) {
                     suggestions.add(FLAG_PLAYER);
                 }
                 if (!CommandUtils.hasFlag(args, FLAG_TYPE)) {
                     suggestions.add(FLAG_TYPE);
                 }
-                return suggestions;
-        }
+                yield suggestions;
+            }
+        };
     }
 
 }

@@ -1,8 +1,6 @@
 package pers.yufiria.craftorithm.ui.editor.vanillacrafting;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
 import crypticlib.util.ItemHelper;
@@ -19,8 +17,6 @@ import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.creator.vanillacrafting.RecipeBookCategoryIcon;
 import pers.yufiria.craftorithm.ui.editor.RecipeEditor;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.RecipeUtils;
 
@@ -28,15 +24,16 @@ import java.util.*;
 
 /**
  * 有序合成配方编辑器
- * 布局与VanillaShapedCreator一致，预填充现有配方数据。
- * <p>
- * 材料槽位: 10,11,12 / 19,20,21 / 28,29,30 (3x3网格)
- * 结果槽位: 24
- * 返回按钮: 0
- * 确认按钮: 15
  */
 public final class VanillaShapedEditor extends RecipeEditor {
 
+    private static final List<String> LAYOUT = List.of(
+        "B###O###D",
+        "#123#***#",
+        "#456A* K#",
+        "#789#***#",
+        "####C####"
+    );
     private static final int[] INGREDIENT_SLOTS = {10, 11, 12, 19, 20, 21, 28, 29, 30};
     private static final int RESULT_SLOT = 24;
 
@@ -54,30 +51,19 @@ public final class VanillaShapedEditor extends RecipeEditor {
         );
         this.display = new MenuDisplay(
             VanillaShapedEditorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "B###O###D",
-                "#123#***#",
-                "#456A* K#",
-                "#789#***#",
-                "####C####"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaShapedEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaShapedEditorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('*', this::getResultFrameIcon);
-                layoutMap.put('A', this::getConfirmIcon);
-                layoutMap.put('B', () -> getBackIcon(VanillaShapedEditorConfig.BACK_ICON.value()));
-                layoutMap.put('C', () -> categoryIcon);
-                layoutMap.put('D', () -> getDeleteIcon(VanillaShapedEditorConfig.DELETE_ICON.value()));
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', cachedIconCreator(VanillaShapedEditorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaShapedEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaShapedEditorConfig.AUTO_DISCOVER_ICON),
+                '*', cachedIconCreator(VanillaShapedEditorConfig.RESULT_FRAME_ICON),
+                'A', this::getConfirmIcon,
+                'B', () -> getBackIcon(VanillaShapedEditorConfig.BACK_ICON),
+                'C', () -> categoryIcon,
+                'D', () -> getDeleteIcon(VanillaShapedEditorConfig.DELETE_ICON)
+            ))
         );
     }
 
-    /**
-     * 将现有配方数据填充到GUI槽位
-     */
     @Override
     protected void fillRecipeData(Inventory inventory) {
         String[] shape = shapedRecipe.getShape();
@@ -95,54 +81,33 @@ public final class VanillaShapedEditor extends RecipeEditor {
             }
         }
 
-        ItemStack result = shapedRecipe.getResult();
-        inventory.setItem(RESULT_SLOT, result.clone());
-
+        inventory.setItem(RESULT_SLOT, shapedRecipe.getResult().clone());
         categoryIcon.setCategory(shapedRecipe.getCategory());
     }
 
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaShapedEditorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaShapedEditorConfig.RESULT_FRAME_ICON.value()).createIcon();
-    }
-
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(VanillaShapedEditorConfig.CONFIRM_ICON.value());
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaShapedEditorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
 
-            // 验证结果物品
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            // 从3x3网格收集材料
-            List<String> ingredientIds = new ArrayList<>();
+            List<String> ingredientIds = new ArrayList<>(INGREDIENT_SLOTS.length);
+            boolean hasIngredient = false;
             for (int slot : INGREDIENT_SLOTS) {
                 ItemStack source = storedItems.get(slot);
-                ingredientIds.add(ItemHelper.isAir(source) ? null : resolveIngredientId(source));
+                String id = ItemHelper.isAir(source) ? null : resolveIngredientId(source);
+                if (id != null) {
+                    hasIngredient = true;
+                }
+                ingredientIds.add(id);
             }
-
-            // 验证材料不全为空
-            if (ingredientIds.stream().allMatch(Objects::isNull)) {
+            if (!hasIngredient) {
                 LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
                 return;
             }
 
-            // 解析结果物品ID
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
 
-            // 构建形状与材料映射
             RecipeUtils.ShapedGrid shapedGrid = RecipeUtils.buildShapedGrid(ingredientIds);
             if (shapedGrid.shape().isEmpty()) {
                 LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
@@ -157,7 +122,6 @@ public final class VanillaShapedEditor extends RecipeEditor {
                 configWrapper.set("recipe_book_category", categoryIcon.category().name().toLowerCase(Locale.ROOT));
             });
         });
-        return icon;
     }
 
 }

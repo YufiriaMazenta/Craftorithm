@@ -12,13 +12,11 @@ public enum AnvilDisplayIconParser implements IconParser {
     INSTANCE;
 
     public static final String ICON_TYPE_BASE = "anvil_base", ICON_TYPE_ADDITION = "anvil_addition";
+    private static final Set<String> ICON_TYPES = Set.of(ICON_TYPE_ADDITION, ICON_TYPE_BASE, RecipeDisplayManager.ICON_TYPE_RESULT);
 
     @Override
     public IconCreator parse(ConfigurationSection config) {
-        return parseItemDisplayIcon(
-            config,
-            Set.of(ICON_TYPE_ADDITION, ICON_TYPE_BASE, RecipeDisplayManager.ICON_TYPE_RESULT)
-        );
+        return parseItemDisplayIcon(config, ICON_TYPES);
     }
 
 }

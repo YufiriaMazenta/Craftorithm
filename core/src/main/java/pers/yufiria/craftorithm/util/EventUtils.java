@@ -22,11 +22,8 @@ import java.util.Optional;
 
 public class EventUtils {
 
-    public static final Boolean hasCrafterCraftEvent;
-
-    static {
-        hasCrafterCraftEvent = getHasCrafterCraftEvent();
-    }
+    private static final boolean HAS_CRAFTER_CRAFT_EVENT = getHasCrafterCraftEvent();
+    public static final Boolean hasCrafterCraftEvent = HAS_CRAFTER_CRAFT_EVENT;
 
     private static boolean getHasCrafterCraftEvent() {
         try {
@@ -44,12 +41,8 @@ public class EventUtils {
     public static @Nullable NamespacedKey getCraftorithmRecipeKey(Event event) {
         Recipe recipe = null;
         switch (event) {
-            case CraftItemEvent craftItemEvent -> {
-                recipe = craftItemEvent.getRecipe();
-            }
-            case PrepareItemCraftEvent prepareItemCraftEvent -> {
-                recipe = prepareItemCraftEvent.getRecipe();
-            }
+            case CraftItemEvent craftItemEvent -> recipe = craftItemEvent.getRecipe();
+            case PrepareItemCraftEvent prepareItemCraftEvent -> recipe = prepareItemCraftEvent.getRecipe();
             case PrepareSmithingEvent prepareSmithingEvent -> recipe = prepareSmithingEvent.getInventory().getRecipe();
             case SmithItemEvent smithItemEvent -> recipe = smithItemEvent.getInventory().getRecipe();
             case FurnaceSmeltEvent furnaceSmeltEvent -> {
@@ -72,20 +65,7 @@ public class EventUtils {
                     case CraftingInventory craftingInventory -> recipe = craftingInventory.getRecipe();
                     case SmithingInventory smithingInventory -> recipe = smithingInventory.getRecipe();
                     case AnvilInventory anvilInventory -> {
-                        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
-                            return null;
-                        ItemStack base = anvilInventory.getItem(0);
-                        ItemStack addition = anvilInventory.getItem(1);
-                        if (ItemHelper.isAir(base) || ItemHelper.isAir(addition))
-                            return null;
-
-                        Optional<Player> playerOpt = EventUtils.getViewer(clickEvent);
-                        if (playerOpt.isEmpty()) {
-                            return null;
-                        }
-                        Player player = playerOpt.get();
-                        AnvilRecipe anvilRecipe = AnvilRecipeHandler.INSTANCE.matchAnvilRecipe(base, addition, player.getWorld());
-                        return anvilRecipe != null ? anvilRecipe.getKey() : null;
+                        return matchAnvilRecipeKey(anvilInventory, clickEvent);
                     }
                     default -> {
                         return null;
@@ -93,33 +73,35 @@ public class EventUtils {
                 }
             }
             case PrepareAnvilEvent prepareAnvilEvent -> {
-                if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value())
-                    return null;
-                ItemStack base = prepareAnvilEvent.getInventory().getItem(0);
-                ItemStack addition = prepareAnvilEvent.getInventory().getItem(1);
-                if (ItemHelper.isAir(base) || ItemHelper.isAir(addition))
-                    return null;
-
-                Optional<Player> playerOpt = EventUtils.getViewer(prepareAnvilEvent);
-                if (playerOpt.isEmpty()) {
-                    return null;
-                }
-                Player player = playerOpt.get();
-                AnvilRecipe anvilRecipe = AnvilRecipeHandler.INSTANCE.matchAnvilRecipe(base, addition, player.getWorld());
-                return anvilRecipe != null ? anvilRecipe.getKey() : null;
+                return matchAnvilRecipeKey(prepareAnvilEvent.getInventory(), prepareAnvilEvent);
             }
             case null -> {
                 return null;
             }
             default -> {
-                if (hasCrafterCraftEvent) {
-                    if (event instanceof CrafterCraftEvent crafterCraftEvent) {
-                        recipe = crafterCraftEvent.getRecipe();
-                    }
+                if (HAS_CRAFTER_CRAFT_EVENT && event instanceof CrafterCraftEvent crafterCraftEvent) {
+                    recipe = crafterCraftEvent.getRecipe();
                 }
             }
         }
         return getCraftorithmRecipeKey(recipe);
+    }
+
+    private static @Nullable NamespacedKey matchAnvilRecipeKey(AnvilInventory anvilInventory, InventoryEvent event) {
+        if (!PluginConfigs.RECIPE_ENABLE_ANVIL_RECIPE.value()) {
+            return null;
+        }
+        ItemStack base = anvilInventory.getItem(0);
+        ItemStack addition = anvilInventory.getItem(1);
+        if (ItemHelper.isAir(base) || ItemHelper.isAir(addition)) {
+            return null;
+        }
+        Player player = getViewerOrNull(event);
+        if (player == null) {
+            return null;
+        }
+        AnvilRecipe anvilRecipe = AnvilRecipeHandler.INSTANCE.matchAnvilRecipe(base, addition, player.getWorld());
+        return anvilRecipe != null ? anvilRecipe.getKey() : null;
     }
 
     public static @Nullable NamespacedKey getCraftorithmRecipeKey(@Nullable Recipe recipe) {
@@ -134,12 +116,13 @@ public class EventUtils {
         return recipeKey != null && recipeKey.getNamespace().equals(RecipeManager.INSTANCE.PLUGIN_RECIPE_NAMESPACE);
     }
 
-    public static Optional<Player> getViewer(InventoryEvent event) {
+    public static @Nullable Player getViewerOrNull(InventoryEvent event) {
         HumanEntity viewing = InventoryViewHelper.getViewingPlayer(InventoryViewHelper.getInventoryView(event));
-        if (viewing instanceof Player player) {
-            return Optional.of(player);
-        }
-        return Optional.empty();
+        return viewing instanceof Player player ? player : null;
+    }
+
+    public static Optional<Player> getViewer(InventoryEvent event) {
+        return Optional.ofNullable(getViewerOrNull(event));
     }
 
 }

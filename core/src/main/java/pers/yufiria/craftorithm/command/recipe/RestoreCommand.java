@@ -57,6 +57,11 @@ public final class RestoreCommand extends AbstractSubcommand {
 
     @Override
     public @Nullable List<String> tabComplete(@NotNull CommandContext context) {
-        return RecipeManager.INSTANCE.disableRecipeKeys().stream().map(NamespacedKey::asString).toList();
+        var keys = RecipeManager.INSTANCE.disableRecipeKeys();
+        List<String> list = new java.util.ArrayList<>(keys.size());
+        for (NamespacedKey key : keys) {
+            list.add(key.asString());
+        }
+        return list;
     }
 }

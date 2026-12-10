@@ -7,12 +7,14 @@ import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
 import crypticlib.util.IOHelper;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import pers.yufiria.craftorithm.Craftorithm;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
@@ -31,12 +33,25 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
     INSTANCE;
 
     private static final String BACKUP_FOLDER_NAME = "legacy_backup";
-    private File recipeFolder;
-    private File backupFolder;
-    private Logger logger;
-    private int migratedCount = 0;
-    private int skippedCount = 0;
-    private int errorCount = 0;
+    private static final String LEGACY_SOURCE_KEY = "source";
+
+    private record LegacyFileEntry(File file, YamlConfiguration config) {
+    }
+
+    private static final class MigrationContext {
+        final File recipeFolder;
+        final File backupFolder;
+        final Logger logger;
+        int migratedCount;
+        int skippedCount;
+        int errorCount;
+
+        MigrationContext(File recipeFolder, File backupFolder, Logger logger) {
+            this.recipeFolder = recipeFolder;
+            this.backupFolder = backupFolder;
+            this.logger = logger;
+        }
+    }
 
     /**
      * 检测并迁移旧版配方文件
@@ -44,24 +59,29 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
      * @return 是否执行了迁移（true 表示有旧版文件被处理）
      */
     private boolean migrateIfNeeded() {
-        this.recipeFolder = RecipeManager.INSTANCE.RECIPE_FILE_FOLDER;
-        this.logger = Craftorithm.instance().getLogger();
+        File recipeFolder = RecipeManager.INSTANCE.RECIPE_FILE_FOLDER;
+        Logger logger = Craftorithm.instance().getLogger();
 
         if (!recipeFolder.exists()) {
             return false;
         }
 
         List<File> yamlFiles = IOHelper.allYamlFiles(recipeFolder);
-        List<File> legacyFiles = new ArrayList<>();
+        List<LegacyFileEntry> legacyFiles = new ArrayList<>();
 
-        // 检测旧版配方文件（包含 source 配置项的文件）
+        // 先做原始文本预扫描, 仅对包含 "source" 的文件执行 SnakeYAML 解析, 避免启动时重复解析全部新版配方
         for (File file : yamlFiles) {
             try {
-                YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
-                if (isLegacyFormat(config)) {
-                    legacyFiles.add(file);
+                String content = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+                if (!content.contains(LEGACY_SOURCE_KEY)) {
+                    continue;
                 }
-            } catch (Exception e) {
+                YamlConfiguration config = new YamlConfiguration();
+                config.loadFromString(content);
+                if (isLegacyFormat(config)) {
+                    legacyFiles.add(new LegacyFileEntry(file, config));
+                }
+            } catch (IOException | InvalidConfigurationException | RuntimeException e) {
                 logger.warning("Failed to read recipe file " + file.getName() + " when detecting legacy format, skipped: " + e);
             }
         }
@@ -73,21 +93,22 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
         logger.info("Detected " + legacyFiles.size() + " legacy recipe file(s), starting migration...");
 
         // 创建备份文件夹
-        this.backupFolder = new File(Craftorithm.instance().getDataFolder(), BACKUP_FOLDER_NAME);
+        File backupFolder = new File(Craftorithm.instance().getDataFolder(), BACKUP_FOLDER_NAME);
         if (!backupFolder.exists()) {
             backupFolder.mkdirs();
         }
 
-        for (File legacyFile : legacyFiles) {
+        MigrationContext ctx = new MigrationContext(recipeFolder, backupFolder, logger);
+        for (LegacyFileEntry entry : legacyFiles) {
             try {
-                migrateFile(legacyFile);
+                migrateFile(ctx, entry.file(), entry.config());
             } catch (Exception e) {
-                errorCount++;
-                logger.log(Level.WARNING, "Failed to migrate " + legacyFile.getName(), e);
+                ctx.errorCount++;
+                logger.log(Level.WARNING, "Failed to migrate " + entry.file().getName(), e);
             }
         }
 
-        logger.info("Migration complete: " + migratedCount + " migrated, " + skippedCount + " skipped, " + errorCount + " errors");
+        logger.info("Migration complete: " + ctx.migratedCount + " migrated, " + ctx.skippedCount + " skipped, " + ctx.errorCount + " errors");
         return true;
     }
 
@@ -96,43 +117,41 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
      * 旧版配方的特征是包含 source 配置项
      */
     private boolean isLegacyFormat(YamlConfiguration config) {
-        // 旧版配方基本都有 source 配置项
-        return config.contains("source");
+        return config.contains(LEGACY_SOURCE_KEY);
     }
 
     /**
      * 迁移单个旧版配方文件
      */
-    private void migrateFile(File legacyFile) throws IOException {
+    private void migrateFile(MigrationContext ctx, File legacyFile, YamlConfiguration config) throws IOException {
         // 获取相对于 recipes 文件夹的路径
-        String relativePath = IOHelper.getRelativeFileName(recipeFolder, legacyFile);
+        String relativePath = IOHelper.getRelativeFileName(ctx.recipeFolder, legacyFile);
         String baseName = relativePath.endsWith(".yml")
             ? relativePath.substring(0, relativePath.length() - 4)
             : relativePath;
 
         // 备份原始文件
-        File backupFile = new File(backupFolder, relativePath);
+        File backupFile = new File(ctx.backupFolder, relativePath);
         backupFile.getParentFile().mkdirs();
         Files.copy(legacyFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
 
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(legacyFile);
         String detectedType = detectRecipeType(config);
         boolean isMultiple = config.getBoolean("multiple", false);
 
         if (isMultiple) {
             // 多配方模式：拆分为多个文件
-            migrateMultipleRecipes(legacyFile, baseName, config, detectedType);
+            migrateMultipleRecipes(ctx, legacyFile, baseName, config, detectedType);
         } else if ("stone_cutting".equals(detectedType) && config.isList("result")) {
             // 切石机配方 result 为列表时也要拆分（新版不支持多结果）
-            migrateMultipleRecipes(legacyFile, baseName, config, detectedType);
+            migrateMultipleRecipes(ctx, legacyFile, baseName, config, detectedType);
         } else {
             // 单配方模式：直接转换
-            Map<String, Object> newConfig = convertRecipe(config, detectedType);
+            Map<String, Object> newConfig = convertRecipe(ctx.logger, config, detectedType);
             if (newConfig != null) {
                 writeNewRecipeFile(legacyFile, newConfig);
-                migratedCount++;
+                ctx.migratedCount++;
             } else {
-                skippedCount++;
+                ctx.skippedCount++;
             }
         }
     }
@@ -173,26 +192,26 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
     /**
      * 迁移多配方文件，将每个配方拆分为独立文件
      */
-    private void migrateMultipleRecipes(File legacyFile, String baseName, YamlConfiguration config, String detectedType) {
+    private void migrateMultipleRecipes(MigrationContext ctx, File legacyFile, String baseName, YamlConfiguration config, String detectedType) {
         Object source = config.get("source");
         if (source == null) {
-            skippedCount++;
+            ctx.skippedCount++;
             return;
         }
 
-        List<Map<String, Object>> recipeEntries = splitMultipleRecipes(config, detectedType, source);
+        List<Map<String, Object>> recipeEntries = splitMultipleRecipes(ctx.logger, config, detectedType, source);
         if (recipeEntries.isEmpty()) {
-            skippedCount++;
+            ctx.skippedCount++;
             return;
         }
 
         for (int i = 0; i < recipeEntries.size(); i++) {
             String newFileName = baseName + "_" + i + ".yml";
-            File newFile = new File(recipeFolder, newFileName);
+            File newFile = new File(ctx.recipeFolder, newFileName);
 
             // 确保不覆盖已存在的文件
             if (newFile.exists()) {
-                newFile = new File(recipeFolder, baseName + "_migrated_" + i + ".yml");
+                newFile = new File(ctx.recipeFolder, baseName + "_migrated_" + i + ".yml");
             }
 
             Map<String, Object> recipeData = recipeEntries.get(i);
@@ -203,10 +222,10 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
 
             try {
                 newConfig.save(newFile);
-                migratedCount++;
+                ctx.migratedCount++;
             } catch (IOException e) {
-                errorCount++;
-                logger.warning("Failed to write migrated recipe file: " + newFile.getName());
+                ctx.errorCount++;
+                ctx.logger.warning("Failed to write migrated recipe file: " + newFile.getName());
             }
         }
 
@@ -217,7 +236,7 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
     /**
      * 将 multiple 模式的配方拆分为多个独立的配方数据
      */
-    private List<Map<String, Object>> splitMultipleRecipes(YamlConfiguration config, String type, Object source) {
+    private List<Map<String, Object>> splitMultipleRecipes(Logger logger, YamlConfiguration config, String type, Object source) {
         List<Map<String, Object>> results = new ArrayList<>();
 
         // 获取公共配置
@@ -382,7 +401,7 @@ public enum LegacyRecipeFileMigrator implements LifecycleTask {
     /**
      * 转换单个旧版配方为新版格式
      */
-    private Map<String, Object> convertRecipe(YamlConfiguration config, String type) {
+    private Map<String, Object> convertRecipe(Logger logger, YamlConfiguration config, String type) {
         String resultValue = config.getString("result", "");
         Object source = config.get("source");
         int sortId = config.getInt("sort_id", 0);

@@ -1,5 +1,6 @@
 package pers.yufiria.craftorithm.ui.icon;
 
+import crypticlib.config.node.impl.bukkit.ConfigSectionConfig;
 import crypticlib.lang.node.StringLang;
 import crypticlib.ui.display.Icon;
 import crypticlib.ui.display.IconDisplay;
@@ -12,6 +13,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import pers.yufiria.craftorithm.ui.InternalMenuDisplayCache;
 
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -57,6 +59,37 @@ public class StateToggleIcon extends TranslatableIcon {
         this.enabledText = enabledText;
         this.disabledText = disabledText;
         this.defaultStateTemplate = defaultStateTemplate;
+    }
+
+    public static StateToggleIcon fromConfig(
+        @NotNull ConfigSectionConfig configNode,
+        @NotNull Menu menu,
+        @NotNull BooleanSupplier stateGetter,
+        @NotNull Consumer<Boolean> stateSetter,
+        @NotNull StringLang enabledText,
+        @NotNull StringLang disabledText
+    ) {
+        return fromConfig(configNode, menu, stateGetter, stateSetter, enabledText, disabledText, null);
+    }
+
+    public static StateToggleIcon fromConfig(
+        @NotNull ConfigSectionConfig configNode,
+        @NotNull Menu menu,
+        @NotNull BooleanSupplier stateGetter,
+        @NotNull Consumer<Boolean> stateSetter,
+        @NotNull StringLang enabledText,
+        @NotNull StringLang disabledText,
+        @Nullable Supplier<StringLang> defaultStateTemplate
+    ) {
+        return new StateToggleIcon(
+            InternalMenuDisplayCache.INSTANCE.getIconDisplay(configNode),
+            menu,
+            stateGetter,
+            stateSetter,
+            enabledText,
+            disabledText,
+            defaultStateTemplate
+        );
     }
 
     /**

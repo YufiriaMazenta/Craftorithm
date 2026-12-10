@@ -1,8 +1,6 @@
 package pers.yufiria.craftorithm.ui.editor.vanillacrafting;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
 import crypticlib.util.ItemHelper;
@@ -19,19 +17,22 @@ import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.creator.vanillacrafting.RecipeBookCategoryIcon;
 import pers.yufiria.craftorithm.ui.editor.RecipeEditor;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
 import pers.yufiria.craftorithm.util.LangUtils;
 
 import java.util.*;
 
 /**
  * 无序合成配方编辑器
- * 材料槽位: 10,11,12 / 19,20,21 / 28,29,30 (3x3网格)
- * 结果槽位: 24
  */
 public final class VanillaShapelessEditor extends RecipeEditor {
 
+    private static final List<String> LAYOUT = List.of(
+        "B###O###D",
+        "#123#***#",
+        "#456A* K#",
+        "#789#***#",
+        "####C####"
+    );
     private static final int[] INGREDIENT_SLOTS = {10, 11, 12, 19, 20, 21, 28, 29, 30};
     private static final int RESULT_SLOT = 24;
 
@@ -49,58 +50,33 @@ public final class VanillaShapelessEditor extends RecipeEditor {
         );
         this.display = new MenuDisplay(
             VanillaShapelessEditorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "B###O###D",
-                "#123#***#",
-                "#456A* K#",
-                "#789#***#",
-                "####C####"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaShapelessEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaShapelessEditorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('*', this::getResultFrameIcon);
-                layoutMap.put('A', this::getConfirmIcon);
-                layoutMap.put('B', () -> getBackIcon(VanillaShapelessEditorConfig.BACK_ICON.value()));
-                layoutMap.put('C', () -> categoryIcon);
-                layoutMap.put('D', () -> getDeleteIcon(VanillaShapelessEditorConfig.DELETE_ICON.value()));
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', cachedIconCreator(VanillaShapelessEditorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaShapelessEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaShapelessEditorConfig.AUTO_DISCOVER_ICON),
+                '*', cachedIconCreator(VanillaShapelessEditorConfig.RESULT_FRAME_ICON),
+                'A', this::getConfirmIcon,
+                'B', () -> getBackIcon(VanillaShapelessEditorConfig.BACK_ICON),
+                'C', () -> categoryIcon,
+                'D', () -> getDeleteIcon(VanillaShapelessEditorConfig.DELETE_ICON)
+            ))
         );
     }
 
     @Override
     protected void fillRecipeData(Inventory inventory) {
         List<ItemStack> ingredients = shapelessRecipe.getIngredientList();
-        for (int i = 0; i < Math.min(ingredients.size(), INGREDIENT_SLOTS.length); i++) {
+        for (int i = 0, limit = Math.min(ingredients.size(), INGREDIENT_SLOTS.length); i < limit; i++) {
             inventory.setItem(INGREDIENT_SLOTS[i], ingredients.get(i).clone());
         }
-        ItemStack result = shapelessRecipe.getResult();
-        inventory.setItem(RESULT_SLOT, result.clone());
-
+        inventory.setItem(RESULT_SLOT, shapelessRecipe.getResult().clone());
         categoryIcon.setCategory(shapelessRecipe.getCategory());
     }
 
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaShapelessEditorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaShapelessEditorConfig.RESULT_FRAME_ICON.value()).createIcon();
-    }
-
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(VanillaShapelessEditorConfig.CONFIRM_ICON.value());
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaShapelessEditorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
-
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
 
             List<String> ingredientIds = new ArrayList<>();
             for (int slot : INGREDIENT_SLOTS) {
@@ -109,17 +85,13 @@ public final class VanillaShapelessEditor extends RecipeEditor {
                     ingredientIds.add(resolveIngredientId(source));
                 }
             }
-
             if (ingredientIds.isEmpty()) {
                 LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
                 return;
             }
 
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
 
             saveEdit((Player) event.getWhoClicked(), configWrapper -> {
                 configWrapper.set("type", SimpleRecipeTypes.VANILLA_SHAPELESS.typeKey());
@@ -128,6 +100,5 @@ public final class VanillaShapelessEditor extends RecipeEditor {
                 configWrapper.set("recipe_book_category", categoryIcon.category().name().toLowerCase(Locale.ROOT));
             });
         });
-        return icon;
     }
 }

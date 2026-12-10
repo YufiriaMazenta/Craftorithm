@@ -1,7 +1,6 @@
 package pers.yufiria.craftorithm.ui.display.vanillasmithing;
 
 import crypticlib.MinecraftVersion;
-import crypticlib.ui.display.Icon;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.SmithingRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
@@ -12,37 +11,36 @@ import pers.yufiria.craftorithm.ui.display.RecipeDisplayMenu;
 import pers.yufiria.craftorithm.ui.icon.IconParser;
 import pers.yufiria.craftorithm.ui.icon.ItemDisplayIcon;
 
-import java.util.Map;
-
 public class VanillaSmithingDisplayMenu extends RecipeDisplayMenu<SmithingRecipe> {
+
+    private static final boolean SUPPORTS_TEMPLATE = !MinecraftVersion.current().before(MinecraftVersion.V1_20);
 
     public VanillaSmithingDisplayMenu(@NotNull Player player, SmithingRecipe recipe) {
         super(player, recipe);
-        setDisplay(
-            loadMenuDisplay(
-                VanillaSmithingTransformDisplayConfig.TITLE.value(),
-                VanillaSmithingTransformDisplayConfig.LAYOUT.value(),
-                VanillaSmithingTransformDisplayConfig.ICONS.value()
-            )
-        );
+        setDisplay(loadCachedMenuDisplay(
+            VanillaSmithingTransformDisplayConfig.class,
+            VanillaSmithingTransformDisplayConfig.TITLE,
+            VanillaSmithingTransformDisplayConfig.LAYOUT,
+            VanillaSmithingTransformDisplayConfig.ICONS
+        ));
     }
 
     @Override
-    public void preprocessIconWhenUpdateLayout(Integer slot, @NotNull Icon icon) {
-        applyIconType(icon, Map.of(
-            VanillaSmithingDisplayIconParser.ICON_TYPE_TEMPLATE, this::showTemplate,
-            VanillaSmithingDisplayIconParser.ICON_TYPE_BASE,
-            itemDisplayIcon -> itemDisplayIcon.setDisplayItem(recipe.getBase().getItemStack()),
-            VanillaSmithingDisplayIconParser.ICON_TYPE_ADDITION,
-            itemDisplayIcon -> itemDisplayIcon.setDisplayItem(recipe.getAddition().getItemStack())
-        ));
+    protected void applyCustomIconType(@NotNull String iconType, @NotNull ItemDisplayIcon itemDisplayIcon) {
+        switch (iconType) {
+            case VanillaSmithingDisplayIconParser.ICON_TYPE_TEMPLATE -> showTemplate(itemDisplayIcon);
+            case VanillaSmithingDisplayIconParser.ICON_TYPE_BASE ->
+                itemDisplayIcon.setDisplayItem(recipe.getBase().getItemStack());
+            case VanillaSmithingDisplayIconParser.ICON_TYPE_ADDITION ->
+                itemDisplayIcon.setDisplayItem(recipe.getAddition().getItemStack());
+        }
     }
 
     /**
      * 显示锻造模板, 1.20以下不支持模板, 显示为空
      */
     private void showTemplate(ItemDisplayIcon itemDisplayIcon) {
-        if (MinecraftVersion.current().before(MinecraftVersion.V1_20)) {
+        if (!SUPPORTS_TEMPLATE) {
             itemDisplayIcon.setDisplayItem(null);
             return;
         }

@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.ui.display.vanillashaped;
 
-import crypticlib.ui.display.Icon;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
@@ -15,20 +14,27 @@ import java.util.Optional;
 
 public class VanillaShapedDisplayMenu extends RecipeDisplayMenu<ShapedRecipe> {
 
+    // 缓存 shape 与 choiceMap, 避免每个网格槽位都触发 ShapedRecipe.getChoiceMap() 的整表深拷贝
+    private final String[] shape;
+    private final Map<Character, RecipeChoice> choiceMap;
+
     public VanillaShapedDisplayMenu(@NotNull Player player, ShapedRecipe shapedRecipe) {
         super(player, shapedRecipe);
-        setDisplay(loadMenuDisplay(
-            VanillaShapedDisplayConfig.TITLE.value(),
-            VanillaShapedDisplayConfig.LAYOUT.value(),
-            VanillaShapedDisplayConfig.ICONS.value()
+        this.shape = shapedRecipe.getShape();
+        this.choiceMap = shapedRecipe.getChoiceMap();
+        setDisplay(loadCachedMenuDisplay(
+            VanillaShapedDisplayConfig.class,
+            VanillaShapedDisplayConfig.TITLE,
+            VanillaShapedDisplayConfig.LAYOUT,
+            VanillaShapedDisplayConfig.ICONS
         ));
     }
 
     @Override
-    public void preprocessIconWhenUpdateLayout(Integer slot, @NotNull Icon icon) {
-        applyIconType(icon, Map.of(
-            VanillaShapedDisplayIconParser.ICON_TYPE_INGREDIENT, this::showIngredient
-        ));
+    protected void applyCustomIconType(@NotNull String iconType, @NotNull ItemDisplayIcon itemDisplayIcon) {
+        if (VanillaShapedDisplayIconParser.ICON_TYPE_INGREDIENT.equals(iconType)) {
+            showIngredient(itemDisplayIcon);
+        }
     }
 
     /**
@@ -40,12 +46,11 @@ public class VanillaShapedDisplayMenu extends RecipeDisplayMenu<ShapedRecipe> {
         int ingredientSlot = (int) slotOpt.get();
         int row = ingredientSlot / 3;
         int column = ingredientSlot % 3;
-        String[] shape = recipe.getShape();
         if (row >= shape.length) return;
         String line = shape[row];
         if (column >= line.length()) return;
         char c = line.charAt(column);
-        RecipeChoice recipeChoice = recipe.getChoiceMap().get(c);
+        RecipeChoice recipeChoice = choiceMap.get(c);
         if (recipeChoice == null) return;
         itemDisplayIcon.setDisplayItem(recipeChoice.getItemStack());
     }

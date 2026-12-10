@@ -1,11 +1,8 @@
 package pers.yufiria.craftorithm.ui.editor.vanillastonecutting;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
-import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -18,20 +15,23 @@ import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.editor.RecipeEditor;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
-import pers.yufiria.craftorithm.util.LangUtils;
 
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 切石机配方编辑器
- * 材料: 20, 结果: 24
  */
 public final class VanillaStonecuttingEditor extends RecipeEditor {
 
+    private static final List<String> LAYOUT = List.of(
+        "B###O###D",
+        "#####FFF#",
+        "##I#AFRK#",
+        "#####FFF#",
+        "#########",
+        "#########"
+    );
     private static final int INGREDIENT_SLOT = 20;
     private static final int RESULT_SLOT = 24;
 
@@ -42,61 +42,32 @@ public final class VanillaStonecuttingEditor extends RecipeEditor {
         this.stonecuttingRecipe = recipe;
         this.display = new MenuDisplay(
             VanillaStonecuttingEditorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "B###O###D",
-                "#####FFF#",
-                "##I#AFRK#",
-                "#####FFF#",
-                "#########",
-                "#########"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaStonecuttingEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaStonecuttingEditorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('F', this::getResultFrameIcon);
-                layoutMap.put('A', this::getConfirmIcon);
-                layoutMap.put('B', () -> getBackIcon(VanillaStonecuttingEditorConfig.BACK_ICON.value()));
-                layoutMap.put('D', () -> getDeleteIcon(VanillaStonecuttingEditorConfig.DELETE_ICON.value()));
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', cachedIconCreator(VanillaStonecuttingEditorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaStonecuttingEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaStonecuttingEditorConfig.AUTO_DISCOVER_ICON),
+                'F', cachedIconCreator(VanillaStonecuttingEditorConfig.RESULT_FRAME_ICON),
+                'A', this::getConfirmIcon,
+                'B', () -> getBackIcon(VanillaStonecuttingEditorConfig.BACK_ICON),
+                'D', () -> getDeleteIcon(VanillaStonecuttingEditorConfig.DELETE_ICON)
+            ))
         );
     }
 
     @Override
     protected void fillRecipeData(Inventory inventory) {
-        ItemStack source = stonecuttingRecipe.getInput();
-        inventory.setItem(INGREDIENT_SLOT, source.clone());
-        ItemStack result = stonecuttingRecipe.getResult();
-        inventory.setItem(RESULT_SLOT, result.clone());
-    }
-
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaStonecuttingEditorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaStonecuttingEditorConfig.RESULT_FRAME_ICON.value()).createIcon();
+        inventory.setItem(INGREDIENT_SLOT, stonecuttingRecipe.getInput().clone());
+        inventory.setItem(RESULT_SLOT, stonecuttingRecipe.getResult().clone());
     }
 
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(VanillaStonecuttingEditorConfig.CONFIRM_ICON.value());
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaStonecuttingEditorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
-
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
 
             String ingredientId = resolveIngredientId(storedItems.get(INGREDIENT_SLOT));
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
 
             saveEdit((Player) event.getWhoClicked(), configWrapper -> {
                 configWrapper.set("type", SimpleRecipeTypes.VANILLA_STONECUTTING.typeKey());
@@ -104,6 +75,5 @@ public final class VanillaStonecuttingEditor extends RecipeEditor {
                 configWrapper.set("result", resultId.toString());
             });
         });
-        return icon;
     }
 }

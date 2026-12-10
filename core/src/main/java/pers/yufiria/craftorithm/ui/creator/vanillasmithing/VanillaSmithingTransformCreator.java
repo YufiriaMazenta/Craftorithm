@@ -1,11 +1,8 @@
 package pers.yufiria.craftorithm.ui.creator.vanillasmithing;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
-import crypticlib.util.ItemHelper;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -17,16 +14,19 @@ import pers.yufiria.craftorithm.recipe.RecipeType;
 import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.creator.RecipeCreator;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
-import pers.yufiria.craftorithm.util.LangUtils;
 
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class VanillaSmithingTransformCreator extends RecipeCreator {
 
+    private static final List<String> LAYOUT = List.of(
+        "####O####",
+        "######FFF",
+        "#T#BCAFRK",
+        "######FFF",
+        "#########"
+    );
     private static final int TEMPLATE_SLOT = 19;
     private static final int BASE_SLOT = 21;
     private static final int ADDITION_SLOT = 23;
@@ -36,21 +36,13 @@ public class VanillaSmithingTransformCreator extends RecipeCreator {
         super(player, recipeId, recipeFileName);
         this.display = new MenuDisplay(
             VanillaSmithingTransformCreatorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "####O####",
-                "######FFF",
-                "#T#BCAFRK",
-                "######FFF",
-                "#########"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaSmithingTransformCreatorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaSmithingTransformCreatorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('C', this::getConfirmIcon);
-                layoutMap.put('F', this::getResultFrameIcon);
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', cachedIconCreator(VanillaSmithingTransformCreatorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaSmithingTransformCreatorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaSmithingTransformCreatorConfig.AUTO_DISCOVER_ICON),
+                'C', this::getConfirmIcon,
+                'F', cachedIconCreator(VanillaSmithingTransformCreatorConfig.RESULT_FRAME_ICON)
+            ))
         );
     }
 
@@ -59,62 +51,26 @@ public class VanillaSmithingTransformCreator extends RecipeCreator {
         return SimpleRecipeTypes.VANILLA_SMITHING_TRANSFORM;
     }
 
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaSmithingTransformCreatorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaSmithingTransformCreatorConfig.RESULT_FRAME_ICON.value()).createIcon();
-    }
-
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(
-            VanillaSmithingTransformCreatorConfig.CONFIRM_ICON.value()
-        );
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaSmithingTransformCreatorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS, TEMPLATE_SLOT, BASE_SLOT, ADDITION_SLOT)) return;
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
+            String templateId = resolveValidatedIngredient(event.getWhoClicked(), storedItems, TEMPLATE_SLOT);
+            if (templateId == null) return;
+            String baseId = resolveValidatedIngredient(event.getWhoClicked(), storedItems, BASE_SLOT);
+            if (baseId == null) return;
+            String additionId = resolveValidatedIngredient(event.getWhoClicked(), storedItems, ADDITION_SLOT);
+            if (additionId == null) return;
 
-            // 1. 验证结果物品
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            // 2. 验证三个输入槽位
-            ItemStack templateItem = storedItems.get(TEMPLATE_SLOT);
-            ItemStack baseItem = storedItems.get(BASE_SLOT);
-            ItemStack additionItem = storedItems.get(ADDITION_SLOT);
-            if (ItemHelper.isAir(templateItem) || ItemHelper.isAir(baseItem) || ItemHelper.isAir(additionItem)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            // 3. 解析结果物品ID
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            // 4. 解析材料物品ID
-            String templateId = resolveIngredientId(templateItem);
-            String baseId = resolveIngredientId(baseItem);
-            String additionId = resolveIngredientId(additionItem);
-            if (templateId == null || baseId == null || additionId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            // 5. 创建并保存配方配置文件
             saveAndRegister((Player) event.getWhoClicked(), resultId, recipeConfig -> {
                 recipeConfig.set("template", templateId);
                 recipeConfig.set("base", baseId);
                 recipeConfig.set("addition", additionId);
             });
         });
-        return icon;
     }
 
 }

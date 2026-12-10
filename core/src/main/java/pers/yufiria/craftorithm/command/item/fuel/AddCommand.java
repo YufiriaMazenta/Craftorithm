@@ -13,14 +13,15 @@ import pers.yufiria.craftorithm.item.fuel.CustomFuelManager;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 public final class AddCommand extends CommandNode {
 
     public static final AddCommand INSTANCE = new AddCommand();
+    private static final List<String> BURN_TIME_SUGGESTIONS = List.of(
+        "50", "67", "100", "150", "200", "300", "800", "1200", "1600", "2400", "4001", "16000", "20000"
+    );
 
     private AddCommand() {
         super(CommandInfo.builder("add").build());
@@ -68,7 +69,7 @@ public final class AddCommand extends CommandNode {
     public List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
-            return new ArrayList<>(Arrays.asList("50", "67", "100", "150", "200", "300", "800", "1200", "1600", "2400", "4001", "16000", "20000"));
+            return BURN_TIME_SUGGESTIONS;
         }
         return Collections.singletonList("");
     }

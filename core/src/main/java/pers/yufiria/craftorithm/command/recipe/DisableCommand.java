@@ -53,20 +53,24 @@ public final class DisableCommand extends AbstractSubcommand {
     }
 
 
+    private static final List<String> EMPTY_SUGGESTION = List.of("");
+
     @Override
     public List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
             //补全时可能还没有任何参数, 直接取 args.get(0) 会越界
             String prefix = args.isEmpty() ? "" : args.get(0);
-            List<String> tabList = new ArrayList<>();
-            for (NamespacedKey recipeKey : RecipeManager.INSTANCE.serverRecipeKeys()) {
+            var keys = RecipeManager.INSTANCE.serverRecipeKeys();
+            List<String> tabList = new ArrayList<>(prefix.isEmpty() ? keys.size() : 32);
+            for (NamespacedKey recipeKey : keys) {
                 String str = recipeKey.toString();
-                if (str.contains(prefix))
+                if (prefix.isEmpty() || str.contains(prefix)) {
                     tabList.add(str);
+                }
             }
             return tabList;
         }
-        return List.of("");
+        return EMPTY_SUGGESTION;
     }
 }

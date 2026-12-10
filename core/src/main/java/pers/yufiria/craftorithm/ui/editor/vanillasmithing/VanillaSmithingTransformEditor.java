@@ -1,11 +1,8 @@
 package pers.yufiria.craftorithm.ui.editor.vanillasmithing;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
-import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -19,20 +16,22 @@ import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.editor.RecipeEditor;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
-import pers.yufiria.craftorithm.util.LangUtils;
 
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 锻造台配方编辑器
- * base(模板): 19, addition(添加物): 21, result: 24
  */
 public final class VanillaSmithingTransformEditor extends RecipeEditor {
 
+    private static final List<String> LAYOUT = List.of(
+        "X###O###D",
+        "######FFF",
+        "#T#BCAFRK",
+        "######FFF",
+        "#########"
+    );
     private static final int TEMPLATE_SLOT = 19;
     private static final int BASE_SLOT = 21;
     private static final int ADDITION_SLOT = 23;
@@ -45,69 +44,36 @@ public final class VanillaSmithingTransformEditor extends RecipeEditor {
         this.smithingRecipe = recipe;
         this.display = new MenuDisplay(
             VanillaSmithingTransformEditorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "X###O###D",
-                "######FFF",
-                "#T#BCAFRK",
-                "######FFF",
-                "#########"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaSmithingTransformEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaSmithingTransformEditorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('F', this::getResultFrameIcon);
-                layoutMap.put('C', this::getConfirmIcon);
-                layoutMap.put('X', () -> getBackIcon(VanillaSmithingTransformEditorConfig.BACK_ICON.value()));
-                layoutMap.put('D', () -> getDeleteIcon(VanillaSmithingTransformEditorConfig.DELETE_ICON.value()));
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', cachedIconCreator(VanillaSmithingTransformEditorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaSmithingTransformEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaSmithingTransformEditorConfig.AUTO_DISCOVER_ICON),
+                'F', cachedIconCreator(VanillaSmithingTransformEditorConfig.RESULT_FRAME_ICON),
+                'C', this::getConfirmIcon,
+                'X', () -> getBackIcon(VanillaSmithingTransformEditorConfig.BACK_ICON),
+                'D', () -> getDeleteIcon(VanillaSmithingTransformEditorConfig.DELETE_ICON)
+            ))
         );
     }
 
     @Override
     protected void fillRecipeData(Inventory inventory) {
-        var base = smithingRecipe.getBase();
-        inventory.setItem(BASE_SLOT, base.getItemStack().clone());
-
-        var addition = smithingRecipe.getAddition();
-        inventory.setItem(ADDITION_SLOT, addition.getItemStack().clone());
-
-        var template = ((SmithingTransformRecipe) smithingRecipe).getTemplate();
-        inventory.setItem(TEMPLATE_SLOT, template.getItemStack().clone());
-
-        ItemStack result = smithingRecipe.getResult();
-        inventory.setItem(RESULT_SLOT, result.clone());
-    }
-
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaSmithingTransformEditorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaSmithingTransformEditorConfig.RESULT_FRAME_ICON.value()).createIcon();
+        inventory.setItem(BASE_SLOT, smithingRecipe.getBase().getItemStack().clone());
+        inventory.setItem(ADDITION_SLOT, smithingRecipe.getAddition().getItemStack().clone());
+        inventory.setItem(TEMPLATE_SLOT, ((SmithingTransformRecipe) smithingRecipe).getTemplate().getItemStack().clone());
+        inventory.setItem(RESULT_SLOT, smithingRecipe.getResult().clone());
     }
 
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(VanillaSmithingTransformEditorConfig.CONFIRM_ICON.value());
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaSmithingTransformEditorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
-
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
 
             String baseId = resolveIngredientId(storedItems.get(BASE_SLOT));
             String additionId = resolveIngredientId(storedItems.get(ADDITION_SLOT));
             String templateId = resolveIngredientId(storedItems.get(TEMPLATE_SLOT));
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
 
             saveEdit((Player) event.getWhoClicked(), configWrapper -> {
                 configWrapper.set("type", SimpleRecipeTypes.VANILLA_SMITHING_TRANSFORM.typeKey());
@@ -117,6 +83,5 @@ public final class VanillaSmithingTransformEditor extends RecipeEditor {
                 configWrapper.set("result", resultId.toString());
             });
         });
-        return icon;
     }
 }

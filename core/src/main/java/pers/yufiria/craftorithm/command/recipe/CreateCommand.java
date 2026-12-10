@@ -7,7 +7,6 @@ import crypticlib.command.CommandInfo;
 import crypticlib.perm.PermInfo;
 import crypticlib.ui.menu.Menu;
 import crypticlib.util.TriFunction;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.command.AbstractSubcommand;
@@ -16,16 +15,19 @@ import pers.yufiria.craftorithm.permission.Permissions;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.RecipeType;
 import pers.yufiria.craftorithm.ui.creator.RecipeCreatorManager;
-import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
+import pers.yufiria.craftorithm.util.PlayerUtils;
 
-import java.util.Collections;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public final class CreateCommand extends AbstractSubcommand {
 
     public static final CreateCommand INSTANCE = new CreateCommand();
+    private static final List<String> RECIPE_ID_HINT = List.of("<recipe_id>");
+    private static final List<String> RECIPE_FILE_NAME_HINT = List.of("<recipe_file_name>");
 
     private CreateCommand() {
         super(CommandInfo
@@ -40,8 +42,10 @@ public final class CreateCommand extends AbstractSubcommand {
     public void execute(@NotNull CommandContext context) {
         Invoker invoker = context.invoker();
         List<String> args = context.args();
-        if (!CommandUtils.checkInvokerIsPlayer(invoker))
+        Player player = PlayerUtils.resolveInvokerPlayer(invoker);
+        if (player == null) {
             return;
+        }
         if (args.isEmpty()) {
             sendDescriptions(invoker);
             return;
@@ -75,25 +79,24 @@ public final class CreateCommand extends AbstractSubcommand {
             LangUtils.sendLang(invoker, Languages.COMMAND_CREATE_UNSUPPORTED_RECIPE_TYPE);
             return;
         }
-        Optional<Player> playerOpt = invoker.asPlayer().getPlatformPlayer(Bukkit::getPlayer);
-        if (playerOpt.isEmpty()) {
-            LangUtils.sendLang(invoker, Languages.COMMAND_PLAYER_ONLY);
-            return;
-        }
-        creatorFactoryOpt.get().apply(playerOpt.get(), recipeId, recipeFileName);
+        creatorFactoryOpt.get().apply(player, recipeId, recipeFileName);
     }
-
 
     @Override
     public List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
-            return RecipeCreatorManager.INSTANCE.recipeTypes().stream().map(RecipeType::typeKey).toList();
+            Set<RecipeType> types = RecipeCreatorManager.INSTANCE.recipeTypes();
+            List<String> list = new ArrayList<>(types.size());
+            for (RecipeType type : types) {
+                list.add(type.typeKey());
+            }
+            return list;
         }
         if (args.size() == 2) {
-            return Collections.singletonList("<recipe_id>");
+            return RECIPE_ID_HINT;
         }
-        return Collections.singletonList("<recipe_file_name>");
+        return RECIPE_FILE_NAME_HINT;
     }
 
 }

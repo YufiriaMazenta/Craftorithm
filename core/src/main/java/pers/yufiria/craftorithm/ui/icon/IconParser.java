@@ -88,10 +88,14 @@ public interface IconParser {
 
     default @NotNull Map<ClickType, CompiledScript> parseActions(ConfigurationSection actionsConfig) {
         if (actionsConfig == null) {
-            return new HashMap<>();
+            return Collections.emptyMap();
         }
-        Map<ClickType, CompiledScript> actions = new HashMap<>();
-        for (String key : actionsConfig.getKeys(false)) {
+        Set<String> keys = actionsConfig.getKeys(false);
+        if (keys.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<ClickType, CompiledScript> actions = new EnumMap<>(ClickType.class);
+        for (String key : keys) {
             ClickType clickType = ClickType.valueOf(key.toUpperCase(Locale.ROOT));
             List<String> actSources = actionsConfig.getStringList(key);
             if (actSources.isEmpty()) {
@@ -101,7 +105,7 @@ public interface IconParser {
             CompiledScript compiledScript = ScriptEngine.INSTANCE.compile("icon_act_" + actSource.hashCode(), actSource);
             actions.put(clickType, compiledScript);
         }
-        return actions;
+        return actions.isEmpty() ? Collections.emptyMap() : Map.copyOf(actions);
     }
 
 }

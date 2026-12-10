@@ -232,4 +232,37 @@ public class MenuIconConfigUtils {
         icons.set(key + ".actions.left", List.of("back()"));
     }
 
+    /**
+     * 构建 3x3 合成配方展示界面 (有序/无序) 的默认图标配置
+     */
+    public static ConfigurationSection craftingGridDisplayIcons(String recipeType, String ingredientIconType) {
+        ConfigurationSection config = new MemoryConfiguration();
+        config.set("#", icon("minecraft:green_stained_glass_pane", "&a<translate:lang:recipe_type_name." + recipeType + ">"));
+        for (int slot = 0; slot < 9; slot++) {
+            String key = String.valueOf((char) ('A' + slot));
+            config.set(key + ".icon_type", ingredientIconType);
+            config.set(key + ".ingredient_slot", slot);
+        }
+        config.set("R.icon_type", "result");
+        setDisplayBackButton(config, "X");
+        return config;
+    }
+
+    /**
+     * 构建熔炼类配方展示界面 (熔炉/高炉/烟熏炉/营火) 的默认图标配置
+     */
+    public static ConfigurationSection smeltingDisplayIcons(String recipeType) {
+        ConfigurationSection config = new MemoryConfiguration();
+        config.set("#", icon(
+            "minecraft:green_stained_glass_pane",
+            "&a<translate:lang:recipe_type_name." + recipeType + ">",
+            "<translate:lang:menu.recipe_display.vanilla_smelting.time>",
+            "<translate:lang:menu.recipe_display.vanilla_smelting.reward_exp>"
+        ));
+        config.set("A.icon_type", "vanilla_smelting_ingredient");
+        config.set("R.icon_type", "result");
+        setDisplayBackButton(config, "X");
+        return config;
+    }
+
 }

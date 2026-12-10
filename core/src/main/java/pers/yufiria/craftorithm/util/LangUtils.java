@@ -8,17 +8,20 @@ import org.bukkit.entity.Player;
 import pers.yufiria.craftorithm.Craftorithm;
 import pers.yufiria.craftorithm.config.Languages;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
 public class LangUtils {
+
+    private static volatile String pluginVersion;
 
     public static void sendLang(Invoker invoker, StringLang message) {
         sendLang(CommandUtils.invoker2Sender(invoker), message);
     }
 
     public static void sendLang(CommandSender receiver, StringLang message) {
-        sendLang(receiver, message, new HashMap<>());
+        sendLang(receiver, message, Collections.emptyMap());
     }
 
     public static void sendLang(Invoker invoker, StringLang message, Map<String, String> formatMap) {
@@ -29,15 +32,25 @@ public class LangUtils {
         if (receiver == null) {
             return;
         }
-        formatMap = new HashMap<>(formatMap);
-        String prefix;
-        if (receiver instanceof Player)
-            prefix = Languages.PREFIX.value((Player) receiver);
-        else
-            prefix = Languages.PREFIX.value();
-        formatMap.put("<prefix>", prefix);
-        formatMap.put("<version>", Craftorithm.instance().getDescription().getVersion());
-        message.send(receiver, formatMap);
+        Map<String, String> merged = HashMap.newHashMap(formatMap.size() + 2);
+        if (!formatMap.isEmpty()) {
+            merged.putAll(formatMap);
+        }
+        String prefix = receiver instanceof Player player
+            ? Languages.PREFIX.value(player)
+            : Languages.PREFIX.value();
+        merged.put("<prefix>", prefix);
+        merged.put("<version>", pluginVersion());
+        message.send(receiver, merged);
+    }
+
+    private static String pluginVersion() {
+        String version = pluginVersion;
+        if (version == null) {
+            version = Craftorithm.instance().getDescription().getVersion();
+            pluginVersion = version;
+        }
+        return version;
     }
 
     public static void info(StringLang message) {

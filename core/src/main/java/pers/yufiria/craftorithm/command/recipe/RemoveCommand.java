@@ -51,7 +51,12 @@ public final class RemoveCommand extends AbstractSubcommand {
     public List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
-            return RecipeManager.INSTANCE.craftorithmRecipes().keySet().stream().map(NamespacedKey::getKey).toList();
+            var keys = RecipeManager.INSTANCE.craftorithmRecipes().keySet();
+            List<String> list = new java.util.ArrayList<>(keys.size());
+            for (NamespacedKey key : keys) {
+                list.add(key.getKey());
+            }
+            return list;
         }
         return Collections.emptyList();
     }

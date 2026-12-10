@@ -3,14 +3,11 @@ package pers.yufiria.craftorithm.ui.creator;
 import crypticlib.CrypticLib;
 import crypticlib.CrypticLibBukkit;
 import crypticlib.Key;
-import crypticlib.chat.BukkitTextProcessor;
 import crypticlib.config.BukkitConfigWrapper;
-import crypticlib.lang.LangManager;
+import crypticlib.config.node.impl.bukkit.ConfigSectionConfig;
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.menu.StoredMenu;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.Craftorithm;
@@ -23,42 +20,42 @@ import pers.yufiria.craftorithm.recipe.AutoDiscoverHandler;
 import pers.yufiria.craftorithm.recipe.ParsedRecipe;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.RecipeType;
-import pers.yufiria.craftorithm.ui.IngredientIdResolver;
-import pers.yufiria.craftorithm.ui.ResultIdResolver;
-import pers.yufiria.craftorithm.ui.SaveItemResultIdResolver;
-import pers.yufiria.craftorithm.ui.SimpleIngredientIdResolver;
-import pers.yufiria.craftorithm.ui.SimpleResultIdResolver;
+import pers.yufiria.craftorithm.ui.RecipeStoredMenu;
 import pers.yufiria.craftorithm.ui.icon.StateToggleIcon;
 import pers.yufiria.craftorithm.util.LangUtils;
 
-import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-public abstract class RecipeCreator extends StoredMenu implements IngredientIdResolver, ResultIdResolver {
+public abstract class RecipeCreator extends RecipeStoredMenu {
+
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     private @Nullable String recipeId;
     private @Nullable String recipeFileName;
-    private final SimpleDateFormat timeFormat = new SimpleDateFormat("yyyyMMdd_HHmmss");
-    //是否保存结果物品的全部组件, 开启时结果物品会被完整保存到内置物品源, 默认关闭
-    private boolean resultSaveAllComponents = false;
-    //是否在配方书中自动解锁该配方, 初始状态取 config.yml 的默认值
-    private boolean autoDiscover = PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value();
-    //用户是否点过这个开关, 没点过则保存时不写 auto_discover 键, 让配方继续跟随配置默认值
-    private boolean autoDiscoverTouched = false;
 
     public RecipeCreator(
         @NotNull Player player,
         @Nullable String recipeId,
         @Nullable String recipeFileName
     ) {
-        super(player);
+        super(player, PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value());
         this.recipeId = recipeId;
         this.recipeFileName = recipeFileName;
     }
 
     protected abstract RecipeType recipeType();
+
+    protected final Icon getResultSaveAllComponentsIcon(@NotNull ConfigSectionConfig configNode) {
+        return createResultSaveAllComponentsIcon(
+            configNode,
+            Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_ENABLED,
+            Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_DISABLED
+        );
+    }
 
     /**
      * 「保存结果物品全部组件」开关按钮
@@ -74,6 +71,15 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
             value -> resultSaveAllComponents = value,
             Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_ENABLED,
             Languages.MENU_RECIPE_CREATOR_RESULT_SAVE_ALL_COMPONENTS_DISABLED
+        );
+    }
+
+    protected final Icon getAutoDiscoverIcon(@NotNull ConfigSectionConfig configNode) {
+        return createAutoDiscoverIcon(
+            configNode,
+            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_ENABLED,
+            Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DISABLED,
+            () -> autoDiscoverTouched ? null : Languages.MENU_RECIPE_CREATOR_AUTO_DISCOVER_DEFAULT
         );
     }
 
@@ -169,9 +175,6 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
      * 解析配方文件名
      * 优先级：recipeFileName > recipeId > 自动生成
      * 如果recipeId已存在（通过命令或resolveRecipeId生成），则使用recipeId作为文件名
-     *
-     * @param resultId
-     * @return
      */
     protected String resolveRecipeFileName(@NotNull NamespacedItemId resultId) {
         if (this.recipeFileName != null) {
@@ -188,7 +191,7 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
         if (!RecipeManager.INSTANCE.containsRecipe(resolved)) {
             return resolved;
         }
-        resolved = resolved + "_" + timeFormat.format(System.currentTimeMillis());
+        resolved = resolved + "_" + TIME_FORMAT.format(LocalDateTime.now());
         this.recipeFileName = resolved;
         return recipeFileName;
     }
@@ -198,10 +201,6 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
      * 如果命令中已指定recipeId,直接返回
      * 否则根据 typeKey + resultItemId 自动生成
      * 如果result物品id不符合命名规则,返回null(使用文件名作为配方id)
-     *
-     * @param typeKey  配方类型的typeKey
-     * @param resultId 结果物品id
-     * @return 配方id, 或null
      */
     public @Nullable String resolveRecipeId(@NotNull String typeKey, @NotNull NamespacedItemId resultId) {
         if (this.recipeId != null) {
@@ -215,33 +214,10 @@ public abstract class RecipeCreator extends StoredMenu implements IngredientIdRe
         }
         String resolved = typeKey + "_" + itemIdStr;
         if (RecipeManager.INSTANCE.containsRecipe(resolved)) {
-            resolved = resolved + "_" + timeFormat.format(System.currentTimeMillis());
+            resolved = resolved + "_" + TIME_FORMAT.format(LocalDateTime.now());
         }
         this.recipeId = resolved;
         return resolved;
-    }
-
-    //实现标题的翻译功能
-    @Override
-    public String parsedMenuTitle() {
-        String title = this.display.title();
-        Player player = this.player().orElse(null);
-        title = LangManager.INSTANCE.replaceLang(title, player);
-        return BukkitTextProcessor.color(BukkitTextProcessor.placeholder(player, title));
-    }
-
-    @Override
-    public @Nullable String resolveIngredientId(@Nullable ItemStack item) {
-        return SimpleIngredientIdResolver.INSTANCE.resolveIngredientId(item);
-    }
-
-    @Override
-    public @Nullable NamespacedItemIdStack resolveResultId(@NotNull ItemStack item) {
-        if (resultSaveAllComponents) {
-            return SaveItemResultIdResolver.INSTANCE.resolveResultId(item);
-        } else {
-            return SimpleResultIdResolver.INSTANCE.resolveResultId(item);
-        }
     }
 
 }

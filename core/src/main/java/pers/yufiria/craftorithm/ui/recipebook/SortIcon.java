@@ -29,12 +29,10 @@ class SortIcon extends ActionIcon {
     @Override
     public String parseIconText(String originText) {
         Player iconParsePlayer = this.parsePlayer().orElse(null);
-        textReplaceMap.put(
-            "<sort_mode>",
-            sortMode != null
-                ? iconParsePlayer != null ? sortMode.nameLang().value(iconParsePlayer) : sortMode.nameLang().value()
-                : ""
-        );
+        String modeName = sortMode != null
+            ? (iconParsePlayer != null ? sortMode.nameLang().value(iconParsePlayer) : sortMode.nameLang().value())
+            : "";
+        setTextReplaceMap(Map.of("<sort_mode>", modeName));
         return super.parseIconText(originText);
     }
 

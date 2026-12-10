@@ -15,10 +15,14 @@ import pers.yufiria.craftorithm.config.PluginConfigs;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLConnection;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @EventListener
 public class UpdateChecker implements Listener {
@@ -26,6 +30,11 @@ public class UpdateChecker implements Listener {
     public static final UpdateChecker INSTANCE = new UpdateChecker();
 
     private static final String MODRINTH_API_URL = "https://api.modrinth.com/v2/project/craftorithm/version?limit=1&game_versions=";
+    private static final long CACHE_TTL_MS = TimeUnit.MINUTES.toMillis(30);
+
+    private static volatile String cachedLatestVersion;
+    private static volatile long lastCheckTimeMs;
+    private static final AtomicBoolean CHECKING = new AtomicBoolean(false);
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
@@ -35,18 +44,28 @@ public class UpdateChecker implements Listener {
     }
 
     public static void pullUpdateCheckRequest(CommandSender sender) {
-        if (!PluginConfigs.CHECK_UPDATE.value())
+        if (!PluginConfigs.CHECK_UPDATE.value()) {
             return;
+        }
+        long now = System.currentTimeMillis();
+        String cached = cachedLatestVersion;
+        if (cached != null && now - lastCheckTimeMs < CACHE_TTL_MS) {
+            notifyIfOutdated(sender, cached);
+            return;
+        }
+        if (!CHECKING.compareAndSet(false, true)) {
+            return;
+        }
         CrypticLibBukkit.scheduler().async().submit(() -> {
+            URLConnection conn = null;
             try {
-                String mcVersion = MinecraftVersion.current().versionStr();
-                mcVersion = URLEncoder.encode("[\"" + mcVersion + "\"]", StandardCharsets.UTF_8);
+                String mcVersion = URLEncoder.encode("[\"" + MinecraftVersion.current().versionStr() + "\"]", StandardCharsets.UTF_8);
                 URI uri = new URI(MODRINTH_API_URL + mcVersion);
-                URLConnection conn = uri.toURL().openConnection();
+                conn = uri.toURL().openConnection();
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(60000);
                 String latestVersion;
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                     JsonArray versions = JsonParser.parseReader(reader).getAsJsonArray();
                     if (versions.isEmpty()) {
                         Craftorithm.instance().getLogger().warning("No compatible version found on Modrinth for MC " + MinecraftVersion.current().versionStr());
@@ -54,16 +73,27 @@ public class UpdateChecker implements Listener {
                     }
                     latestVersion = removeSuffixAfterDash(versions.get(0).getAsJsonObject().get("version_number").getAsString());
                 }
-                String pluginVersion = removeSuffixAfterDash(Craftorithm.instance().getDescription().getVersion());
-                if (checkVersion(latestVersion, pluginVersion)) {
-                    CrypticLibBukkit.scheduler().submit(() -> {
-                        LangUtils.sendLang(sender, Languages.NEW_VERSION, CollectionsUtils.newStringHashMap("<new_version>", latestVersion));
-                    });
-                }
+                cachedLatestVersion = latestVersion;
+                lastCheckTimeMs = System.currentTimeMillis();
+                notifyIfOutdated(sender, latestVersion);
             } catch (Exception e) {
                 Craftorithm.instance().getLogger().warning("Failed to check for updates: " + e.getMessage());
+            } finally {
+                if (conn instanceof HttpURLConnection httpConn) {
+                    httpConn.disconnect();
+                }
+                CHECKING.set(false);
             }
         });
+    }
+
+    private static void notifyIfOutdated(CommandSender sender, String latestVersion) {
+        String pluginVersion = removeSuffixAfterDash(Craftorithm.instance().getDescription().getVersion());
+        if (checkVersion(latestVersion, pluginVersion)) {
+            CrypticLibBukkit.scheduler().submit(() ->
+                LangUtils.sendLang(sender, Languages.NEW_VERSION, Map.of("<new_version>", latestVersion))
+            );
+        }
     }
 
     private static String removeSuffixAfterDash(String version) {

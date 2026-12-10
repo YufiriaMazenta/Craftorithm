@@ -45,7 +45,12 @@ public final class RemoveCommand extends CommandNode {
     public List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
-            return CustomFuelManager.INSTANCE.fuels().keySet().stream().map(NamespacedItemId::toString).toList();
+            var keys = CustomFuelManager.INSTANCE.fuels().keySet();
+            List<String> list = new java.util.ArrayList<>(keys.size());
+            for (NamespacedItemId id : keys) {
+                list.add(id.toString());
+            }
+            return list;
         }
         return Collections.singletonList("");
     }

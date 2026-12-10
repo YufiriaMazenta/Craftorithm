@@ -5,20 +5,18 @@ import crypticlib.Invoker;
 import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
 import crypticlib.command.CommandNode;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.item.CraftorithmItemProvider;
-import pers.yufiria.craftorithm.util.CollectionsUtils;
 import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 
 public final class GiveCommand extends CommandNode {
 
@@ -42,29 +40,15 @@ public final class GiveCommand extends CommandNode {
             return;
         }
 
-        Player player;
-        if (args.size() >= 2) {
-            player = Bukkit.getPlayer(args.get(1));
-            if (player == null) {
-                LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_PLAYER_OFFLINE);
-                return;
-            }
-        } else {
-            if (CommandUtils.checkInvokerIsPlayer(invoker)) {
-                Optional<Player> playerOpt = invoker.asPlayer().getPlatformPlayer(Bukkit::getPlayer);
-                if (playerOpt.isEmpty()) {
-                    LangUtils.sendLang(invoker, Languages.COMMAND_PLAYER_ONLY);
-                    return;
-                }
-                player = playerOpt.get();
-            } else {
-                return;
-            }
+        String targetName = args.size() >= 2 ? args.get(1) : null;
+        Player player = CommandUtils.resolveTargetPlayer(invoker, targetName, false, Languages.COMMAND_ITEM_GIVE_PLAYER_OFFLINE);
+        if (player == null) {
+            return;
         }
 
         ItemStack itemStack = CraftorithmItemProvider.INSTANCE.matchItem(args.get(0));
         if (itemStack == null) {
-            LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_NOT_EXIST_ITEM, CollectionsUtils.newStringHashMap("<item_name>", args.get(0)));
+            LangUtils.sendLang(invoker, Languages.COMMAND_ITEM_GIVE_NOT_EXIST_ITEM, Map.of("<item_name>", args.get(0)));
             return;
         }
 

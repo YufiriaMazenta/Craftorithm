@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.ui.recipebook;
 
-import crypticlib.CrypticLibBukkit;
 import crypticlib.script.compile.CompiledScript;
 import crypticlib.ui.display.Icon;
 import crypticlib.ui.display.IconDisplay;

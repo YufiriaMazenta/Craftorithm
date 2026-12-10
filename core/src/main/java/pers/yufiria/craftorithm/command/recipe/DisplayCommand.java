@@ -6,7 +6,6 @@ import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
 import crypticlib.perm.PermInfo;
 import crypticlib.ui.menu.Menu;
-import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Recipe;
@@ -19,6 +18,7 @@ import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.RecipeType;
 import pers.yufiria.craftorithm.recipe.RecipeTypeRegistry;
 import pers.yufiria.craftorithm.ui.display.RecipeDisplayManager;
+import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
@@ -28,6 +28,7 @@ import java.util.function.BiFunction;
 public final class DisplayCommand extends AbstractSubcommand {
 
     public static final DisplayCommand INSTANCE = new DisplayCommand();
+    private static final List<String> EMPTY_SUGGESTION = List.of("");
 
     private DisplayCommand() {
         super(
@@ -47,19 +48,10 @@ public final class DisplayCommand extends AbstractSubcommand {
             sendDescriptions(invoker);
             return;
         }
-        Player target;
-        if (args.size() >= 2) {
-            String targetName = args.get(1);
-            target = Bukkit.getPlayer(targetName);
-            if (target == null) {
-                LangUtils.sendLang(invoker, Languages.COMMAND_UNKNOWN_PLAYER, Map.of("<player_name>", targetName));
-                return;
-            }
-        } else {
-            target = PlayerUtils.resolveInvokerPlayer(invoker);
-            if (target == null) {
-                return;
-            }
+        String targetName = args.size() >= 2 ? args.get(1) : null;
+        Player target = CommandUtils.resolveTargetPlayer(invoker, targetName, false, Languages.COMMAND_UNKNOWN_PLAYER);
+        if (target == null) {
+            return;
         }
         NamespacedKey recipeKey = NamespacedKey.fromString(args.get(0));
         Recipe recipe = RecipeManager.INSTANCE.getRecipe(recipeKey);
@@ -68,24 +60,32 @@ public final class DisplayCommand extends AbstractSubcommand {
         }
         RecipeType recipeType = RecipeTypeRegistry.INSTANCE.typeOf(recipe);
         Optional<BiFunction<Player, Recipe, Menu>> displayFactoryOpt = RecipeDisplayManager.INSTANCE.getRecipeDisplayFactory(recipeType);
-        CrypticLibBukkit.scheduler().entity(target).submit(() -> displayFactoryOpt.ifPresentOrElse(displayFactory -> {
-                displayFactory.apply(target, recipe);
-            }, () -> LangUtils.sendLang(target, Languages.COMMAND_DISPLAY_UNSUPPORTED_RECIPE_TYPE))
-        );
+        CrypticLibBukkit.scheduler().entity(target).submit(() -> displayFactoryOpt.ifPresentOrElse(
+            displayFactory -> displayFactory.apply(target, recipe),
+            () -> LangUtils.sendLang(target, Languages.COMMAND_DISPLAY_UNSUPPORTED_RECIPE_TYPE)
+        ));
     }
-
 
     @Override
     public @Nullable List<String> tabComplete(@NotNull CommandContext context) {
         List<String> args = context.args();
         if (args.size() <= 1) {
-            Set<NamespacedKey> recipes = new LinkedHashSet<>(RecipeManager.INSTANCE.craftorithmRecipes().keySet());
-            recipes.addAll(RecipeManager.INSTANCE.serverRecipeKeys());
-            return recipes.stream().map(NamespacedKey::toString).toList();
+            Set<NamespacedKey> craftorithmKeys = RecipeManager.INSTANCE.craftorithmRecipes().keySet();
+            Set<NamespacedKey> serverKeys = RecipeManager.INSTANCE.serverRecipeKeys();
+            List<String> result = new ArrayList<>(craftorithmKeys.size() + serverKeys.size());
+            for (NamespacedKey key : craftorithmKeys) {
+                result.add(key.toString());
+            }
+            for (NamespacedKey key : serverKeys) {
+                if (!craftorithmKeys.contains(key)) {
+                    result.add(key.toString());
+                }
+            }
+            return result;
         } else if (args.size() == 2) {
             return PlayerUtils.onlinePlayerNames();
         }
-        return Collections.singletonList("");
+        return EMPTY_SUGGESTION;
     }
 
 }

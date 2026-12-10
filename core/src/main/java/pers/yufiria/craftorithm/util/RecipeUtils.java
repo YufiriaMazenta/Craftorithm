@@ -93,25 +93,26 @@ public class RecipeUtils {
         Arrays.fill(shapeChars, ' ');
         char nextChar = 'a';
 
-        for (int i = 0; i < ingredientIds.size(); i++) {
+        for (int i = 0, size = ingredientIds.size(); i < size; i++) {
             String id = ingredientIds.get(i);
             if (id == null) {
                 continue;
             }
-            if (!idToCharMap.containsKey(id)) {
-                idToCharMap.put(id, nextChar);
-                nextChar++;
+            Character ch = idToCharMap.get(id);
+            if (ch == null) {
+                ch = nextChar++;
+                idToCharMap.put(id, ch);
             }
-            shapeChars[i] = idToCharMap.get(id);
+            shapeChars[i] = ch;
         }
 
-        List<String> shape = new ArrayList<>();
+        List<String> shape = new ArrayList<>(GRID_SIZE);
         for (int row = 0; row < GRID_SIZE; row++) {
             shape.add(new String(shapeChars, row * GRID_SIZE, GRID_SIZE));
         }
         trimShape(shape);
 
-        Map<Character, String> ingredientIdMap = new LinkedHashMap<>();
+        Map<Character, String> ingredientIdMap = LinkedHashMap.newLinkedHashMap(idToCharMap.size());
         for (Map.Entry<String, Character> entry : idToCharMap.entrySet()) {
             ingredientIdMap.put(entry.getValue(), entry.getKey());
         }
@@ -225,14 +226,7 @@ public class RecipeUtils {
      * @param recipeKeyPattern 配方key的正则表达式,如果不是正则则解析为{@link NamespacedKey}
      */
     public static void discoverRecipeForOnlinePlayers(String recipeKeyPattern) {
-        CrypticLibBukkit.scheduler().async().submit(() -> {
-            List<NamespacedKey> discoverRecipes = matchRecipeKeys(recipeKeyPattern);
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                CrypticLibBukkit.scheduler().entity(player).submit(() -> {
-                    player.discoverRecipes(discoverRecipes);
-                });
-            }
-        });
+        changeDiscoveryForOnlinePlayers(recipeKeyPattern, true);
     }
 
     /**
@@ -243,34 +237,18 @@ public class RecipeUtils {
      * @param callback         解锁完毕后的回调
      **/
     public static void discoverRecipe(Player target, String recipeKeyPattern, Consumer<Integer> callback) {
-        CrypticLibBukkit.scheduler().async().submit(() -> {
-            List<NamespacedKey> discoverRecipes = matchRecipeKeys(recipeKeyPattern);
-            CrypticLibBukkit.scheduler().entity(target).submit(() -> {
-                int oldDiscoveredNum = target.getDiscoveredRecipes().size();
-                target.discoverRecipes(discoverRecipes);
-                int newDiscoveredNum = target.getDiscoveredRecipes().size();
-                callback.accept(newDiscoveredNum - oldDiscoveredNum);
-            });
-        });
+        changeDiscoveryForPlayer(target, recipeKeyPattern, true, callback);
     }
 
     /**
      * 为玩家取消解锁配方(支持正则表达式)
      *
-     * @param target           要解锁的玩家
+     * @param target           要取消解锁的玩家
      * @param recipeKeyPattern 配方key的正则表达式,如果不是正则则解析为{@link NamespacedKey}
      * @param callback         取消解锁完毕后的回调
      **/
     public static void undiscoverRecipe(Player target, String recipeKeyPattern, Consumer<Integer> callback) {
-        CrypticLibBukkit.scheduler().async().submit(() -> {
-            List<NamespacedKey> undiscoverRecipes = matchRecipeKeys(recipeKeyPattern);
-            CrypticLibBukkit.scheduler().entity(target).submit(() -> {
-                int oldDiscoveredNum = target.getDiscoveredRecipes().size();
-                target.undiscoverRecipes(undiscoverRecipes);
-                int newDiscoveredNum = target.getDiscoveredRecipes().size();
-                callback.accept(oldDiscoveredNum - newDiscoveredNum);
-            });
-        });
+        changeDiscoveryForPlayer(target, recipeKeyPattern, false, callback);
     }
 
     /**
@@ -279,38 +257,101 @@ public class RecipeUtils {
      * @param recipeKeyPattern 配方key的正则表达式,如果不是正则则解析为{@link NamespacedKey}
      */
     public static void undiscoverRecipeForOnlinePlayers(String recipeKeyPattern) {
+        changeDiscoveryForOnlinePlayers(recipeKeyPattern, false);
+    }
+
+    private static void changeDiscoveryForOnlinePlayers(String recipeKeyPattern, boolean discover) {
         CrypticLibBukkit.scheduler().async().submit(() -> {
-            List<NamespacedKey> undiscoverRecipes = matchRecipeKeys(recipeKeyPattern);
+            List<NamespacedKey> recipes = matchRecipeKeys(recipeKeyPattern);
+            if (recipes.isEmpty()) {
+                return;
+            }
             for (Player player : Bukkit.getOnlinePlayers()) {
                 CrypticLibBukkit.scheduler().entity(player).submit(() -> {
-                    player.undiscoverRecipes(undiscoverRecipes);
+                    if (discover) {
+                        player.discoverRecipes(recipes);
+                    } else {
+                        player.undiscoverRecipes(recipes);
+                    }
                 });
             }
         });
     }
 
+    private static void changeDiscoveryForPlayer(
+        Player target,
+        String recipeKeyPattern,
+        boolean discover,
+        Consumer<Integer> callback
+    ) {
+        CrypticLibBukkit.scheduler().async().submit(() -> {
+            List<NamespacedKey> recipes = matchRecipeKeys(recipeKeyPattern);
+            CrypticLibBukkit.scheduler().entity(target).submit(() -> {
+                if (recipes.isEmpty()) {
+                    callback.accept(0);
+                    return;
+                }
+                int oldDiscoveredNum = target.getDiscoveredRecipes().size();
+                if (discover) {
+                    target.discoverRecipes(recipes);
+                } else {
+                    target.undiscoverRecipes(recipes);
+                }
+                int newDiscoveredNum = target.getDiscoveredRecipes().size();
+                callback.accept(discover ? (newDiscoveredNum - oldDiscoveredNum) : (oldDiscoveredNum - newDiscoveredNum));
+            });
+        });
+    }
+
     public static List<NamespacedKey> matchRecipeKeys(String recipeKeyPattern) {
+        if (recipeKeyPattern == null || recipeKeyPattern.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 纯字面量配方键走 O(1) 精确查找, 避免对全服千余配方跑正则扫描
+        if (isLiteralRecipeKey(recipeKeyPattern)) {
+            NamespacedKey exact = NamespacedKey.fromString(recipeKeyPattern);
+            if (exact != null && RecipeManager.INSTANCE.serverRecipeKeys().contains(exact)) {
+                return List.of(exact);
+            }
+            return Collections.emptyList();
+        }
+
         Pattern pattern;
         try {
             pattern = Pattern.compile(recipeKeyPattern);
         } catch (PatternSyntaxException e) {
-            pattern = null;
-        }
-
-        final Pattern finalPattern = pattern;
-        List<NamespacedKey> recipeKeys;
-        if (pattern == null) {
             Key key = Key.key(recipeKeyPattern);
             if (key == null) {
                 CrypticLib.error("Invalid recipe key <key>", Map.of("<key>", recipeKeyPattern));
                 return Collections.emptyList();
             }
-            recipeKeys = List.of(new NamespacedKey(key.namespace(), key.key()));
-        } else {
-            recipeKeys = RecipeManager.INSTANCE.serverRecipeKeys().stream()
-                .filter(key -> finalPattern.matcher(key.toString()).matches()).toList();
+            return List.of(new NamespacedKey(key.namespace(), key.key()));
         }
-        return recipeKeys;
+
+        List<NamespacedKey> matched = new ArrayList<>();
+        for (NamespacedKey key : RecipeManager.INSTANCE.serverRecipeKeys()) {
+            if (pattern.matcher(key.toString()).matches()) {
+                matched.add(key);
+            }
+        }
+        return matched;
+    }
+
+    private static boolean isLiteralRecipeKey(String pattern) {
+        boolean hasColon = false;
+        for (int i = 0, len = pattern.length(); i < len; i++) {
+            char c = pattern.charAt(i);
+            if (c == ':') {
+                if (hasColon) {
+                    return false;
+                }
+                hasColon = true;
+            } else if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '/')) {
+                // 注意 '.' 是正则通配符, 不能算字面量
+                return false;
+            }
+        }
+        return hasColon;
     }
 
 

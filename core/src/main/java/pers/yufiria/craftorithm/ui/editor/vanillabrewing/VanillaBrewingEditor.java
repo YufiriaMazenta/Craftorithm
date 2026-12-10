@@ -1,11 +1,8 @@
 package pers.yufiria.craftorithm.ui.editor.vanillabrewing;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
-import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
@@ -18,32 +15,22 @@ import pers.yufiria.craftorithm.recipe.BrewingRecipe;
 import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.editor.RecipeEditor;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
-import pers.yufiria.craftorithm.util.LangUtils;
 
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 酿造台配方编辑器
- * 布局与VanillaBrewingCreator一致。
- * <p>
- * 槽位（与Creator一致）:
- * INPUT(被修改的药水): 11
- * INGREDIENT(修改材料): 29
- * RESULT(结果): 24
- * <p>
- * 布局:
- * #########
- * ##I##FFF#
- * ####AFRF#
- * ##G##FFF#
- * #########
  */
 public final class VanillaBrewingEditor extends RecipeEditor {
 
+    private static final List<String> LAYOUT = List.of(
+        "B###O###D",
+        "##G##FFF#",
+        "####AFRK#",
+        "##I##FFF#",
+        "#########"
+    );
     private static final int INPUT_SLOT = 29;
     private static final int INGREDIENT_SLOT = 11;
     private static final int RESULT_SLOT = 24;
@@ -55,80 +42,35 @@ public final class VanillaBrewingEditor extends RecipeEditor {
         this.brewingRecipe = recipe;
         this.display = new MenuDisplay(
             VanillaBrewingEditorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "B###O###D",
-                "##G##FFF#",
-                "####AFRK#",
-                "##I##FFF#",
-                "#########"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaBrewingEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaBrewingEditorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('A', this::getConfirmIcon);
-                layoutMap.put('F', this::getResultFrameIcon);
-                layoutMap.put('B', () -> getBackIcon(VanillaBrewingEditorConfig.BACK_ICON.value()));
-                layoutMap.put('D', () -> getDeleteIcon(VanillaBrewingEditorConfig.DELETE_ICON.value()));
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', cachedIconCreator(VanillaBrewingEditorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaBrewingEditorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaBrewingEditorConfig.AUTO_DISCOVER_ICON),
+                'A', this::getConfirmIcon,
+                'F', cachedIconCreator(VanillaBrewingEditorConfig.RESULT_FRAME_ICON),
+                'B', () -> getBackIcon(VanillaBrewingEditorConfig.BACK_ICON),
+                'D', () -> getDeleteIcon(VanillaBrewingEditorConfig.DELETE_ICON)
+            ))
         );
     }
 
     @Override
     protected void fillRecipeData(Inventory inventory) {
-        // input - RecipeChoice, 用getItemStack()获取显示物品
         inventory.setItem(INPUT_SLOT, brewingRecipe.input().getItemStack().clone());
-
-        // ingredient - RecipeChoice
         inventory.setItem(INGREDIENT_SLOT, brewingRecipe.ingredient().getItemStack().clone());
-
-        // result - ItemStack
-        ItemStack result = brewingRecipe.getResult();
-        inventory.setItem(RESULT_SLOT, result.clone());
-    }
-
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaBrewingEditorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaBrewingEditorConfig.RESULT_FRAME_ICON.value()).createIcon();
+        inventory.setItem(RESULT_SLOT, brewingRecipe.getResult().clone());
     }
 
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(VanillaBrewingEditorConfig.CONFIRM_ICON.value());
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaBrewingEditorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS, INPUT_SLOT, INGREDIENT_SLOT)) return;
 
-            // 验证三个槽位
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            ItemStack inputItem = storedItems.get(INPUT_SLOT);
-            if (ItemHelper.isAir(inputItem)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            ItemStack ingredientItem = storedItems.get(INGREDIENT_SLOT);
-            if (ItemHelper.isAir(ingredientItem)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            String inputId = resolveIngredientId(inputItem);
-            String ingredientId = resolveIngredientId(ingredientItem);
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
+            String inputId = resolveIngredientId(storedItems.get(INPUT_SLOT));
+            String ingredientId = resolveIngredientId(storedItems.get(INGREDIENT_SLOT));
 
             saveEdit((Player) event.getWhoClicked(), configWrapper -> {
                 configWrapper.set("type", SimpleRecipeTypes.VANILLA_BREWING.typeKey());
@@ -137,6 +79,5 @@ public final class VanillaBrewingEditor extends RecipeEditor {
                 if (ingredientId != null) configWrapper.set("ingredient", ingredientId);
             });
         });
-        return icon;
     }
 }

@@ -7,6 +7,7 @@ import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
 import crypticlib.util.IOHelper;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import pers.yufiria.craftorithm.Craftorithm;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
@@ -14,6 +15,8 @@ import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -61,8 +64,13 @@ public enum EnableWorldsMigrator implements LifecycleTask {
         }
     }
 
-    private boolean migrateFile(File recipeFile, Logger logger) throws IOException {
-        YamlConfiguration config = YamlConfiguration.loadConfiguration(recipeFile);
+    private boolean migrateFile(File recipeFile, Logger logger) throws IOException, InvalidConfigurationException {
+        String content = Files.readString(recipeFile.toPath(), StandardCharsets.UTF_8);
+        if (!content.contains(WorldConditionHandler.LEGACY_ENABLE_WORLDS_KEY)) {
+            return false;
+        }
+        YamlConfiguration config = new YamlConfiguration();
+        config.loadFromString(content);
         if (!config.contains(WorldConditionHandler.LEGACY_ENABLE_WORLDS_KEY)) {
             return false;
         }

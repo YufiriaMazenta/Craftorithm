@@ -54,8 +54,9 @@ public enum RecipeApi {
      * @return 配方映射副本
      */
     public @NotNull Map<NamespacedKey, Recipe> getCraftorithmRecipes() {
-        Map<NamespacedKey, Recipe> result = new HashMap<>();
-        RecipeManager.INSTANCE.craftorithmRecipes().forEach((key, parsed) -> result.put(key, parsed.recipe()));
+        var recipes = RecipeManager.INSTANCE.craftorithmRecipes();
+        Map<NamespacedKey, Recipe> result = HashMap.newHashMap(recipes.size());
+        recipes.forEach((key, parsed) -> result.put(key, parsed.recipe()));
         return Collections.unmodifiableMap(result);
     }
 

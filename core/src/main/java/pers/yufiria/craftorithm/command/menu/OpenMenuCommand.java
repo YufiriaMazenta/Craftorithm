@@ -1,21 +1,20 @@
 package pers.yufiria.craftorithm.command.menu;
 
+import crypticlib.CrypticLibBukkit;
 import crypticlib.Invoker;
 import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
 import crypticlib.perm.PermInfo;
 import crypticlib.ui.menu.Menu;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.command.AbstractSubcommand;
-import crypticlib.CrypticLibBukkit;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.permission.Permissions;
 import pers.yufiria.craftorithm.ui.custom.CustomMenuManager;
+import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
-import pers.yufiria.craftorithm.util.PlayerUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -51,26 +50,16 @@ public final class OpenMenuCommand extends AbstractSubcommand {
             return;
         }
         Function<Player, Menu> menuOpener = menuOpenerOpt.get();
-        Player target;
-        if (args.size() > 1) {
-            String targetName = args.get(1);
-            target = Bukkit.getPlayer(targetName);
-            if (target == null) {
-                LangUtils.sendLang(invoker, Languages.COMMAND_UNKNOWN_PLAYER, Map.of("<player_name>", targetName));
-                return;
-            }
-        } else {
-            target = PlayerUtils.resolveInvokerPlayer(invoker);
-            if (target == null) {
-                return;
-            }
+        String targetName = args.size() > 1 ? args.get(1) : null;
+        Player target = CommandUtils.resolveTargetPlayer(invoker, targetName, false, Languages.COMMAND_UNKNOWN_PLAYER);
+        if (target == null) {
+            return;
         }
         CrypticLibBukkit.scheduler().entity(target).submit(() -> menuOpener.apply(target));
     }
 
-
     @Override
     public @Nullable List<String> tabComplete(@NotNull CommandContext context) {
-        return CustomMenuManager.INSTANCE.menuCreators().keySet().stream().toList();
+        return List.copyOf(CustomMenuManager.INSTANCE.menuCreators().keySet());
     }
 }

@@ -11,21 +11,21 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.script.RootScriptContext;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class ActionIcon extends TranslatableIcon {
 
     protected final Map<ClickType, CompiledScript> actions;
 
     public ActionIcon(@NotNull IconDisplay iconDisplay) {
-        this(iconDisplay, new HashMap<>());
+        this(iconDisplay, Collections.emptyMap());
     }
 
     public ActionIcon(@NotNull IconDisplay iconDisplay, @NotNull Map<ClickType, CompiledScript> actions) {
         super(iconDisplay);
-        this.actions = new ConcurrentHashMap<>(actions);
+        // Map.copyOf 对已是不可变映射的输入直接返回原引用, 零拷贝且线程安全
+        this.actions = actions.isEmpty() ? Collections.emptyMap() : Map.copyOf(actions);
     }
 
     @Override
@@ -35,12 +35,12 @@ public class ActionIcon extends TranslatableIcon {
     }
 
     public void runActions(@NotNull InventoryClickEvent event, @NotNull Map<ClickType, CompiledScript> actionsMap) {
-        ClickType click = event.getClick();
-        CompiledScript actionScript = actionsMap.get(click);
-        if (actionScript != null) {
-            if (event.getWhoClicked() instanceof Player player) {
-                actionScript.execute(new ScriptContext(BukkitPlayer.byPlayer(player), RootScriptContext.INSTANCE));
-            }
+        if (actionsMap.isEmpty()) {
+            return;
+        }
+        CompiledScript actionScript = actionsMap.get(event.getClick());
+        if (actionScript != null && event.getWhoClicked() instanceof Player player) {
+            actionScript.execute(new ScriptContext(BukkitPlayer.byPlayer(player), RootScriptContext.INSTANCE));
         }
     }
 

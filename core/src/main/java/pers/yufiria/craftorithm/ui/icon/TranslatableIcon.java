@@ -12,8 +12,8 @@ import java.util.Map;
 
 public class TranslatableIcon extends Icon {
 
-    //用于替换文本内一些内容的map
-    protected Map<String, String> textReplaceMap = new HashMap<>();
+    //用于替换文本内一些内容的map, 延迟初始化避免静态图标额外分配HashMap
+    protected Map<String, String> textReplaceMap;
 
     public TranslatableIcon(@NotNull IconDisplay iconDisplay) {
         super(iconDisplay);
@@ -23,10 +23,11 @@ public class TranslatableIcon extends Icon {
     public String parseIconText(String originText) {
         Player iconParsePlayer = this.parsePlayer().orElse(null);
         String text = LangManager.INSTANCE.replaceLang(originText, iconParsePlayer);
-        for (Map.Entry<String, String> entry : textReplaceMap.entrySet()) {
-            String key = entry.getKey();
-            String value = entry.getValue();
-            text = text.replace(key, value);
+        Map<String, String> replaceMap = this.textReplaceMap;
+        if (replaceMap != null && !replaceMap.isEmpty()) {
+            for (Map.Entry<String, String> entry : replaceMap.entrySet()) {
+                text = text.replace(entry.getKey(), entry.getValue());
+            }
         }
         return BukkitTextProcessor.color(BukkitTextProcessor.placeholder(iconParsePlayer, text));
     }
@@ -36,6 +37,11 @@ public class TranslatableIcon extends Icon {
     }
 
     public @NotNull Map<String, String> textReplaceMap() {
-        return textReplaceMap;
+        Map<String, String> replaceMap = this.textReplaceMap;
+        if (replaceMap == null) {
+            replaceMap = new HashMap<>();
+            this.textReplaceMap = replaceMap;
+        }
+        return replaceMap;
     }
 }
