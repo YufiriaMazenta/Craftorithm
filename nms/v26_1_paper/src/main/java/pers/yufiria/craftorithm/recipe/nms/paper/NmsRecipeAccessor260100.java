@@ -48,36 +48,39 @@ public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask 
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
+        if (bukkitRecipe instanceof CraftRecipe craftRecipe) {
+            craftRecipe.addToRecipeManager();
+            return RegisterResult.SUCCESS;
+        }
+        RecipeHolder<?> recipeHolder = toRecipeHolder(bukkitRecipe);
+        if (recipeHolder == null) {
+            return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
+        }
+        AsyncCatcher.catchOp("Recipe Add");
+        RECIPE_TABLE.get().add(recipeHolder);
+        if (sync2Client) {
+            RecipeSyncManager.INSTANCE.onRecipesChanged();
+        }
+        return RegisterResult.SUCCESS;
+    }
+
+    /**
+     * 把 bukkit 配方转成服务端配方对象, 只做转换不写表; 处理不了的类型返回 null
+     */
+    static RecipeHolder<?> toRecipeHolder(Recipe bukkitRecipe) {
         NamespacedKey recipeKey = RecipeManager.INSTANCE.getRecipeKey(bukkitRecipe);
-        RecipeHolder<?> recipeHolder;
-        switch (bukkitRecipe) {
-            case ShapedRecipe shapedRecipe -> {
-                recipeHolder = ShapedRecipe260100.fromBukkit(recipeKey, shapedRecipe);
-            }
-            case ShapelessRecipe shapelessRecipe -> {
-                recipeHolder = ShapelessRecipe260100.fromBukkit(recipeKey, shapelessRecipe);
-            }
-            case FurnaceRecipe furnaceRecipe -> {
-                recipeHolder = SmeltingRecipe260100.fromBukkit(recipeKey, furnaceRecipe);
-            }
-            case SmokingRecipe smokingRecipe -> {
-                recipeHolder = SmokingRecipe260100.fromBukkit(recipeKey, smokingRecipe);
-            }
-            case CampfireRecipe campfireRecipe -> {
-                recipeHolder = CampfireCookingRecipe260100.fromBukkit(recipeKey, campfireRecipe);
-            }
-            case BlastingRecipe blastingRecipe -> {
-                recipeHolder = BlastingRecipe260100.fromBukkit(recipeKey, blastingRecipe);
-            }
-            case SmithingTransformRecipe smithingTransformRecipe -> {
-                recipeHolder = SmithingTransformRecipe260100.fromBukkit(recipeKey, smithingTransformRecipe);
-            }
-            case SmithingTrimRecipe smithingTrimRecipe -> {
-                recipeHolder = SmithingTrimRecipe260100.fromBukkit(recipeKey, smithingTrimRecipe);
-            }
+        return switch (bukkitRecipe) {
+            case ShapedRecipe shapedRecipe -> ShapedRecipe260100.fromBukkit(recipeKey, shapedRecipe);
+            case ShapelessRecipe shapelessRecipe -> ShapelessRecipe260100.fromBukkit(recipeKey, shapelessRecipe);
+            case FurnaceRecipe furnaceRecipe -> SmeltingRecipe260100.fromBukkit(recipeKey, furnaceRecipe);
+            case SmokingRecipe smokingRecipe -> SmokingRecipe260100.fromBukkit(recipeKey, smokingRecipe);
+            case CampfireRecipe campfireRecipe -> CampfireCookingRecipe260100.fromBukkit(recipeKey, campfireRecipe);
+            case BlastingRecipe blastingRecipe -> BlastingRecipe260100.fromBukkit(recipeKey, blastingRecipe);
+            case SmithingTransformRecipe smithingTransformRecipe -> SmithingTransformRecipe260100.fromBukkit(recipeKey, smithingTransformRecipe);
+            case SmithingTrimRecipe smithingTrimRecipe -> SmithingTrimRecipe260100.fromBukkit(recipeKey, smithingTrimRecipe);
             case StonecuttingRecipe stonecuttingRecipe -> {
                 CraftStonecuttingRecipe craftStonecuttingRecipe = CraftStonecuttingRecipe.fromBukkitRecipe(stonecuttingRecipe);
-                recipeHolder = new RecipeHolder<>(
+                yield new RecipeHolder<>(
                     CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey),
                     new StonecutterRecipe(
                         new net.minecraft.world.item.crafting.Recipe.CommonInfo(true),
@@ -88,7 +91,7 @@ public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask 
             }
             case TransmuteRecipe transmuteRecipe -> {
                 CraftTransmuteRecipe craftTransmuteRecipe = CraftTransmuteRecipe.fromBukkitRecipe(transmuteRecipe);
-                recipeHolder = new RecipeHolder<>(
+                yield new RecipeHolder<>(
                     CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey),
                     new net.minecraft.world.item.crafting.TransmuteRecipe(
                         new net.minecraft.world.item.crafting.Recipe.CommonInfo(true),
@@ -104,20 +107,8 @@ public enum NmsRecipeAccessor260100 implements NmsRecipeAccessor, LifecycleTask 
                     )
                 );
             }
-            case CraftRecipe craftRecipe -> {
-                craftRecipe.addToRecipeManager();
-                return RegisterResult.SUCCESS;
-            }
-            default -> {
-                return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
-            }
-        }
-        AsyncCatcher.catchOp("Recipe Add");
-        RECIPE_TABLE.get().add(recipeHolder);
-        if (sync2Client) {
-            RecipeSyncManager.INSTANCE.onRecipesChanged();
-        }
-        return RegisterResult.SUCCESS;
+            default -> null;
+        };
     }
 
     @Override

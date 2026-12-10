@@ -87,6 +87,9 @@ public interface NmsRecipeAccessor {
 
     /**
      * 开启一轮配方表更新会话, 不直接调用, 用 {@link #updateRecipes(Runnable)}
+     * <p>
+     * 会话内的增删必须写入本实现自己的表。不要把 {@link #registerRecipe} / {@link #unregisterRecipe}
+     * 整个委托给别的实现, 否则增删落在别人的表上, 会话是空的, 每条都要重建整张表
      */
     default void startRecipeUpdate() {
     }

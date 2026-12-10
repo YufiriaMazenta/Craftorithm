@@ -11,6 +11,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -48,6 +50,10 @@ public final class RecipeTableSession<T> {
     private final Function<T, Object> keyOf;
     private final Supplier<? extends Collection<T>> snapshotter;
     private final Consumer<List<T>> publisher;
+
+    //正在批量写入的会话, 用来发现增删落到了别的表上
+    private static final AtomicReference<RecipeTableSession<?>> UPDATING = new AtomicReference<>();
+    private static final AtomicBoolean UPDATING_MISMATCH_WARNED = new AtomicBoolean(false);
 
     private final Object lock = new Object();
     private int depth;
@@ -87,6 +93,7 @@ public final class RecipeTableSession<T> {
             added = new LinkedHashMap<>();
             removed = new LinkedHashSet<>();
             depth = 1;
+            UPDATING.set(this);
         }
     }
 
@@ -102,6 +109,7 @@ public final class RecipeTableSession<T> {
             startKeys = null;
             added = null;
             removed = null;
+            UPDATING.compareAndSet(this, null);
             publisher.accept(table);
         }
     }
@@ -118,6 +126,7 @@ public final class RecipeTableSession<T> {
                 added.put(key, value);
                 return;
             }
+            warnIfUpdatingElsewhere();
             LinkedHashMap<Object, T> table = snapshot();
             if (table.containsKey(key)) {
                 warnOverride(key);
@@ -158,12 +167,26 @@ public final class RecipeTableSession<T> {
                 removed.add(key);
                 return true;
             }
+            warnIfUpdatingElsewhere();
             LinkedHashMap<Object, T> table = snapshot();
             if (table.remove(key) == null) {
                 return false;
             }
             publisher.accept(new ArrayList<>(table.values()));
             return true;
+        }
+    }
+
+    /**
+     * 会话外的增删会逐条重建整张表。若此时另一张表正在写入, 说明增删走错了表, 提示一次
+     */
+    private void warnIfUpdatingElsewhere() {
+        RecipeTableSession<?> updating = UPDATING.get();
+        if (updating == null || updating == this) {
+            return;
+        }
+        if (UPDATING_MISMATCH_WARNED.compareAndSet(false, true)) {
+            CrypticLib.warn("Recipe add/remove went to a recipe table that is not under update, the whole table will be rebuilt for every entry. Accessors must share one RecipeTableSession");
         }
     }
 

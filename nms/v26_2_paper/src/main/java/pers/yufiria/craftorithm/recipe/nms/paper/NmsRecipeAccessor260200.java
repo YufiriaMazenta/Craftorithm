@@ -44,12 +44,31 @@ public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask 
 
     @Override
     public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
-        RecipeHolder<?> recipeHolder;
-        if (!(bukkitRecipe instanceof TransmuteRecipe transmuteRecipe)) {
-            return NmsRecipeAccessor260100.INSTANCE.registerRecipe(bukkitRecipe, sync2Client);
+        if (bukkitRecipe instanceof CraftRecipe craftRecipe) {
+            craftRecipe.addToRecipeManager();
+            return RegisterResult.SUCCESS;
         }
+        RecipeHolder<?> recipeHolder;
+        if (bukkitRecipe instanceof TransmuteRecipe transmuteRecipe) {
+            recipeHolder = toTransmuteHolder(transmuteRecipe);
+        } else {
+            //只借转换, 不写表
+            recipeHolder = NmsRecipeAccessor260100.toRecipeHolder(bukkitRecipe);
+        }
+        if (recipeHolder == null) {
+            return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
+        }
+        AsyncCatcher.catchOp("Recipe Add");
+        RECIPE_TABLE.get().add(recipeHolder);
+        if (sync2Client) {
+            RecipeSyncManager.INSTANCE.onRecipesChanged();
+        }
+        return RegisterResult.SUCCESS;
+    }
+
+    private static RecipeHolder<?> toTransmuteHolder(TransmuteRecipe transmuteRecipe) {
         CraftTransmuteRecipe craftTransmuteRecipe = CraftTransmuteRecipe.fromBukkitRecipe(transmuteRecipe);
-        recipeHolder = new RecipeHolder<>(
+        return new RecipeHolder<>(
             CraftNamespacedKey.toResourceKey(Registries.RECIPE, transmuteRecipe.getKey()),
             new net.minecraft.world.item.crafting.TransmuteRecipe(
                 new net.minecraft.world.item.crafting.Recipe.CommonInfo(true),
@@ -64,17 +83,15 @@ public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask 
                 false
             )
         );
-        AsyncCatcher.catchOp("Recipe Add");
-        RECIPE_TABLE.get().add(recipeHolder);
-        if (sync2Client) {
-            RecipeSyncManager.INSTANCE.onRecipesChanged();
-        }
-        return RegisterResult.SUCCESS;
     }
 
     @Override
     public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        return NmsRecipeAccessor260100.INSTANCE.unregisterRecipe(recipeKey, sync2Client);
+        boolean removed = RECIPE_TABLE.get().remove(CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey));
+        if (removed && sync2Client) {
+            RecipeSyncManager.INSTANCE.onRecipesChanged();
+        }
+        return removed;
     }
 
     @Override
