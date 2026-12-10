@@ -360,21 +360,20 @@ public enum AnvilRecipeHandler implements Listener {
         }
 
         private @Nullable AnvilRecipe match(ItemStack base, ItemStack addition, World world) {
-            ItemStack[] inputs = null;
             int baseAmount = base.getAmount();
             int additionAmount = addition.getAmount();
 
             if (!byBaseMaterial.isEmpty()) {
                 AnvilRecipe[] bucket = byBaseMaterial.get(base.getType());
                 if (bucket != null) {
-                    AnvilRecipe found = matchBucket(bucket, base, addition, baseAmount, additionAmount, world, inputs);
+                    AnvilRecipe found = matchBucket(bucket, base, addition, baseAmount, additionAmount, world);
                     if (found != null) {
                         return found;
                     }
                 }
             }
             if (customBaseRecipes.length > 0) {
-                return matchBucket(customBaseRecipes, base, addition, baseAmount, additionAmount, world, inputs);
+                return matchBucket(customBaseRecipes, base, addition, baseAmount, additionAmount, world);
             }
             return null;
         }
@@ -385,9 +384,9 @@ public enum AnvilRecipeHandler implements Listener {
             ItemStack addition,
             int baseAmount,
             int additionAmount,
-            World world,
-            @Nullable ItemStack[] inputs
+            World world
         ) {
+            ItemStack[] inputs = null;
             for (AnvilRecipe anvilRecipe : bucket) {
                 if (anvilRecipe.base().getUseAmount() > baseAmount
                     || anvilRecipe.addition().getUseAmount() > additionAmount) {

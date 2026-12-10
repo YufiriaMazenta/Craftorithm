@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.recipe.ingredient;
 
-import crypticlib.util.ItemHelper;
 import crypticlib.util.MaterialHelper;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
@@ -208,23 +207,27 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
         if (!hasVanilla && !hasCustom) {
             return false;
         }
-        if (ItemHelper.isAir(item)) {
+        if (item.getAmount() <= 0) {
+            return false;
+        }
+        Material type = item.getType();
+        if (type.isAir()) {
             return false;
         }
         if (!item.hasItemMeta()) {
-            return hasVanilla && matchesVanillaMaterial(item.getType());
+            return hasVanilla && matchesVanillaMaterial(type);
         }
 
         if (PluginConfigs.INGREDIENT_TRY_ALL_POSSIBLE_ITEM_ID.value()) {
-            return matchesTryAllWithMeta(item);
+            return matchesTryAllWithMeta(item, type);
         }
-        return matchesFirstClaimWithMeta(item);
+        return matchesFirstClaimWithMeta(item, type);
     }
 
-    private boolean matchesTryAllWithMeta(@NotNull ItemStack item) {
+    private boolean matchesTryAllWithMeta(@NotNull ItemStack item, @NotNull Material type) {
         if (!hasCustom) {
             // 纯原版材料：先做 O(1) 材质拒绝，命中材质后再确认未被任何物品源认领
-            if (!matchesVanillaMaterial(item.getType())) {
+            if (!matchesVanillaMaterial(type)) {
                 return false;
             }
             for (ItemProvider provider : ItemManager.INSTANCE.itemProviders().values()) {
@@ -292,13 +295,13 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
                 return true;
             }
         }
-        return !claimed && matchesVanillaMaterial(item.getType());
+        return !claimed && matchesVanillaMaterial(type);
     }
 
-    private boolean matchesFirstClaimWithMeta(@NotNull ItemStack item) {
+    private boolean matchesFirstClaimWithMeta(@NotNull ItemStack item, @NotNull Material type) {
         if (!hasCustom) {
             // 纯原版材料：先做 O(1) 材质拒绝，命中材质后再确认未被任何物品源认领
-            if (!matchesVanillaMaterial(item.getType())) {
+            if (!matchesVanillaMaterial(type)) {
                 return false;
             }
             return ItemManager.INSTANCE.matchItemId(item, true).isEmpty();
@@ -309,7 +312,7 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
         }
         NamespacedItemId itemId = matched.get().itemId();
         if (itemId.isVanillaItem()) {
-            return hasVanilla && matchesVanillaMaterial(item.getType());
+            return hasVanilla && matchesVanillaMaterial(type);
         }
         return matchesCustomId(itemId);
     }

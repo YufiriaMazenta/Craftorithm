@@ -318,6 +318,8 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
     private abstract class BaseSlotIterator<T> implements Iterator<T> {
         private int cursor = 0;
         protected int nextIndex = -1;
+        protected Object nextKey = null;
+        protected Object nextValue = null;
         protected int lastRet = -1;
 
         @Override
@@ -332,9 +334,16 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
                     return false;
                 }
                 cursor = idx + 1;
-                if (keys.get(idx) != null) {
-                    nextIndex = idx;
-                    return true;
+                Object k = keys.get(idx);
+                if (k != null) {
+                    Object v = table.get(idx);
+                    if (v != null) {
+                        // 在 hasNext() 中成对捕获快照，避免与并发 remove() 交错导致 next() 返回 null 键
+                        nextIndex = idx;
+                        nextKey = k;
+                        nextValue = v;
+                        return true;
+                    }
                 }
             }
             return false;
@@ -358,8 +367,11 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
                 throw new NoSuchElementException();
             }
             lastRet = nextIndex;
+            K key = (K) nextKey;
             nextIndex = -1;
-            return (K) keys.get(lastRet);
+            nextKey = null;
+            nextValue = null;
+            return key;
         }
     }
 
@@ -371,8 +383,10 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
                 throw new NoSuchElementException();
             }
             lastRet = nextIndex;
+            Object value = nextValue;
             nextIndex = -1;
-            Object value = table.get(lastRet);
+            nextKey = null;
+            nextValue = null;
             return (value == NULL_VALUE) ? null : (V) value;
         }
     }
@@ -385,9 +399,11 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
                 throw new NoSuchElementException();
             }
             lastRet = nextIndex;
+            K key = (K) nextKey;
+            Object value = nextValue;
             nextIndex = -1;
-            K key = (K) keys.get(lastRet);
-            Object value = table.get(lastRet);
+            nextKey = null;
+            nextValue = null;
             V actualValue = (value == NULL_VALUE) ? null : (V) value;
             return new AbstractMap.SimpleImmutableEntry<>(key, actualValue);
         }

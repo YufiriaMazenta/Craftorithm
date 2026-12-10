@@ -39,6 +39,7 @@ import java.io.File;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 @LifecycleTaskConfig(
@@ -60,8 +61,9 @@ public enum RecipeManager implements LifecycleTask {
     private final Map<String, RecipeGroup> recipeGroupMap = new ConcurrentHashMap<>();
     // 反向索引：recipeKey -> groupId，使移除/禁用配方时的分组清理降为 O(1)
     private final Map<NamespacedKey, String> recipeToGroupMap = new ConcurrentHashMap<>();
-    // serverRecipeKeys 对应的不可变字符串缓存，避免每次进退服和命令补全全量 toString()
-    private volatile @Nullable Set<String> cachedServerRecipeKeyStrings = null;
+    // serverRecipeKeys 对应的带版本号不可变字符串缓存，避免并发读快照把半成品永久缓存
+    private final AtomicLong serverRecipeKeysVersion = new AtomicLong(0L);
+    private volatile @Nullable KeyStringsSnapshot cachedServerRecipeKeyStrings = null;
     private volatile CompletableFuture<Void> reloadCompletion = null;
     //disabled_recipes.yml 的读改写锁: 配置节点持有进程内共享的同一份列表, 方法级锁覆盖不到跨方法的读改写
     private final Object disabledRecipesConfigLock = new Object();
@@ -117,7 +119,7 @@ public enum RecipeManager implements LifecycleTask {
             parsed.recipeType().recipeRegistrar().unregisterRecipe(recipeKey, false));
         craftorithmRecipes.clear();
         serverRecipeKeys.clear();
-        cachedServerRecipeKeyStrings = null;
+        invalidateServerRecipeKeyStrings();
         recipeFileNameToKeyMap.clear();
         recipeGroupMap.clear();
         recipeToGroupMap.clear();
@@ -270,28 +272,34 @@ public enum RecipeManager implements LifecycleTask {
     }
 
     private void loadServerRecipeKeys() {
-        serverRecipeKeys.clear();
-        cachedServerRecipeKeyStrings = null;
+        Set<NamespacedKey> collected;
         Set<NamespacedKey> fastKeys = NmsRecipeAccessor.findImpl().getAllServerRecipeKeys();
         if (fastKeys != null) {
-            serverRecipeKeys.addAll(fastKeys);
+            collected = new HashSet<>(fastKeys.size() + craftorithmRecipes.size());
+            collected.addAll(fastKeys);
             // 补充非 Bukkit 原生表里的插件自定义配方（如铁砧、26.3 之前的酿造）
-            serverRecipeKeys.addAll(craftorithmRecipes.keySet());
-            return;
-        }
-        Iterator<Recipe> recipeIterator = Bukkit.recipeIterator();
-        while (recipeIterator.hasNext()) {
-            //不知道为什么spigot 26.3酿造配方为什么没有实现toBukkitRecipe导致这里会报错
-            try {
-                Recipe recipe = recipeIterator.next();
-                NamespacedKey recipeKey = getRecipeKey(recipe);
-                if (recipeKey != null) {
-                    serverRecipeKeys.add(recipeKey);
+            collected.addAll(craftorithmRecipes.keySet());
+        } else {
+            collected = new HashSet<>();
+            Iterator<Recipe> recipeIterator = Bukkit.recipeIterator();
+            while (recipeIterator.hasNext()) {
+                //不知道为什么spigot 26.3酿造配方为什么没有实现toBukkitRecipe导致这里会报错
+                try {
+                    Recipe recipe = recipeIterator.next();
+                    NamespacedKey recipeKey = getRecipeKey(recipe);
+                    if (recipeKey != null) {
+                        collected.add(recipeKey);
+                    }
+                } catch (Throwable throwable) {
+                    CrypticLib.error("Error when load server recipe keys: <message>", Map.of("<message>", String.valueOf(throwable.getMessage())));
                 }
-            } catch (Throwable throwable) {
-                CrypticLib.error("Error when load server recipe keys: <message>", Map.of("<message>", String.valueOf(throwable.getMessage())));
             }
         }
+        // 先递增版本号并置空缓存，写入完成后再递增一次，保证并发读者永不缓存半成品快照
+        invalidateServerRecipeKeyStrings();
+        serverRecipeKeys.clear();
+        serverRecipeKeys.addAll(collected);
+        invalidateServerRecipeKeyStrings();
     }
 
     private void reloadDisabledRecipes() {
@@ -455,15 +463,20 @@ public enum RecipeManager implements LifecycleTask {
         }
     }
 
+    private void invalidateServerRecipeKeyStrings() {
+        serverRecipeKeysVersion.incrementAndGet();
+        cachedServerRecipeKeyStrings = null;
+    }
+
     private void addServerRecipeKey(NamespacedKey recipeKey) {
         if (serverRecipeKeys.add(recipeKey)) {
-            cachedServerRecipeKeyStrings = null;
+            invalidateServerRecipeKeyStrings();
         }
     }
 
     private void removeServerRecipeKey(NamespacedKey recipeKey) {
         if (serverRecipeKeys.remove(recipeKey)) {
-            cachedServerRecipeKeyStrings = null;
+            invalidateServerRecipeKeyStrings();
         }
     }
 
@@ -590,21 +603,27 @@ public enum RecipeManager implements LifecycleTask {
     }
 
     /**
-     * 返回缓存的服务器配方 key 字符串只读视图（惰性构建并在配方变更时失效），
+     * 返回缓存的服务器配方 key 字符串只读视图（带版本校验的惰性构建），
      * 供进退服同步与命令补全复用，避免反复对上千条 key 执行 {@link NamespacedKey#toString()}。
      */
     public @Unmodifiable Set<String> serverRecipeKeyStrings() {
-        Set<String> cached = cachedServerRecipeKeyStrings;
-        if (cached != null) {
-            return cached;
+        long version = serverRecipeKeysVersion.get();
+        KeyStringsSnapshot cached = cachedServerRecipeKeyStrings;
+        if (cached != null && cached.version() == version) {
+            return cached.keys();
         }
         Set<String> built = new HashSet<>(Math.max(16, (int) (serverRecipeKeys.size() / 0.75f) + 1));
         for (NamespacedKey key : serverRecipeKeys) {
             built.add(key.toString());
         }
         Set<String> unmodifiable = Collections.unmodifiableSet(built);
-        cachedServerRecipeKeyStrings = unmodifiable;
+        if (serverRecipeKeysVersion.get() == version) {
+            cachedServerRecipeKeyStrings = new KeyStringsSnapshot(version, unmodifiable);
+        }
         return unmodifiable;
+    }
+
+    private record KeyStringsSnapshot(long version, Set<String> keys) {
     }
 
     public @Unmodifiable Set<NamespacedKey> disableRecipeKeys() {
