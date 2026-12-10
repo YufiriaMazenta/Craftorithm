@@ -72,7 +72,7 @@ public enum SmeltingListener implements Listener {
         }
         ItemStack source = event.getSource();
         // 拦截材料用于烧炼配方，这里主要是拦截其他插件和原版的配方
-        if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{source}, recipeKey)) {
+        if (!ItemManager.INSTANCE.canCraft(source, recipeKey)) {
             event.setCancelled(true);
             return;
         }
@@ -113,7 +113,7 @@ public enum SmeltingListener implements Listener {
         }
         ItemStack source = event.getSource();
         // 拦截指定材料用于营火配方，这里主要是拦截其他插件和原版的配方
-        if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{source}, recipeKey)) {
+        if (!ItemManager.INSTANCE.canCraft(source, recipeKey)) {
             event.setCancelled(true);
             return;
         }

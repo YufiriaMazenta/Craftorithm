@@ -136,7 +136,7 @@ public enum ItemIdRecipeChoiceParser implements RecipeChoiceParser {
     }
 
     private static NamespacedItemId resolveCanonicalId(ItemStack item, NamespacedItemId fallbackId) {
-        ItemProvider provider = ItemManager.INSTANCE.itemProviders().get(fallbackId.namespace());
+        ItemProvider provider = ItemManager.INSTANCE.itemProvider(fallbackId.namespace());
         if (provider != null) {
             try {
                 NamespacedItemId canonical = provider.matchItemId(item);

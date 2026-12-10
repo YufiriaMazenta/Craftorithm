@@ -38,10 +38,9 @@ public enum SmithingListener implements Listener {
         NamespacedKey recipeKey = RecipeManager.INSTANCE.getRecipeKey(recipe);
 
         ItemStack base = inventory.getItem(1);
-        ItemStack[] ingredients = new ItemStack[]{inventory.getItem(0), base, inventory.getItem(2)};
         // 拦截指定的材料用于锻造，这里主要是拦截其他插件和原版的配方
         // 拿不到key(非Keyed配方)时传null: 规则层把null当作"未知配方", 只应用匹配所有配方的规则
-        if (!ItemManager.INSTANCE.canCraft(ingredients, recipeKey)) {
+        if (!ItemManager.INSTANCE.canCraft(inventory.getItem(0), base, inventory.getItem(2), recipeKey)) {
             event.setResult(null);
             inventory.setResult(null);
             return;
@@ -56,7 +55,7 @@ public enum SmithingListener implements Listener {
             return;
         }
 
-        Player viewer = EventUtils.getViewer(event).orElse(null);
+        Player viewer = EventUtils.getViewerOrNull(event);
         RecipeResultHelper.applyResultProcessing(recipeKey, base, result, viewer);
 
         event.setResult(result);

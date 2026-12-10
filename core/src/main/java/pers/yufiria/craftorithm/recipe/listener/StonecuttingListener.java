@@ -52,7 +52,7 @@ public enum StonecuttingListener implements Listener {
             }
 
             // 拦截指定的材料用于切制，这里主要是拦截其他插件和原版的配方
-            if (!ItemHelper.isAir(inputItem) && !ItemManager.INSTANCE.canCraft(new ItemStack[]{inputItem}, recipeKey)) {
+            if (!ItemHelper.isAir(inputItem) && !ItemManager.INSTANCE.canCraft(inputItem, recipeKey)) {
                 stonecutterInventory.setResult(null);
                 return;
             }

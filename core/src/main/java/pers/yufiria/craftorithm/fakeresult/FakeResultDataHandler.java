@@ -91,7 +91,7 @@ public enum FakeResultDataHandler implements Listener, LifecycleTask {
         if (recipeFakeResultMap.isEmpty() && playerPreparingRecipe.isEmpty()) {
             return;
         }
-        Player viewer = EventUtils.getViewer(event).orElse(null);
+        Player viewer = EventUtils.getViewerOrNull(event);
         if (viewer == null) {
             return;
         }

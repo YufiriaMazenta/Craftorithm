@@ -112,7 +112,7 @@ public enum AnvilRecipeHandler implements Listener {
             return;
         }
 
-        Player player = EventUtils.getViewer(event).orElse(null);
+        Player player = EventUtils.getViewerOrNull(event);
         if (player == null) {
             return;
         }
@@ -129,7 +129,7 @@ public enum AnvilRecipeHandler implements Listener {
         AnvilRecipe anvilRecipe = matchAnvilRecipe(base, addition, player.getWorld());
         if (anvilRecipe == null) {
             // 检查物品能否用于该配方的合成，这个地方其实主要是拦截其他插件和原版的逻辑，拦截本插件的逻辑在matchAnvilRecipe里
-            if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{base, addition}, null)) {
+            if (!ItemManager.INSTANCE.canCraft(base, addition, null)) {
                 event.setResult(null);
                 event.getInventory().setItem(2, null);
                 player.updateInventory();
@@ -386,7 +386,6 @@ public enum AnvilRecipeHandler implements Listener {
             int additionAmount,
             World world
         ) {
-            ItemStack[] inputs = null;
             for (AnvilRecipe anvilRecipe : bucket) {
                 if (anvilRecipe.base().getUseAmount() > baseAmount
                     || anvilRecipe.addition().getUseAmount() > additionAmount) {
@@ -398,10 +397,7 @@ public enum AnvilRecipeHandler implements Listener {
                 if (!anvilRecipe.base().matches(base) || !anvilRecipe.addition().matches(addition)) {
                     continue;
                 }
-                if (inputs == null) {
-                    inputs = new ItemStack[]{base, addition};
-                }
-                if (!ItemManager.INSTANCE.canCraft(inputs, anvilRecipe.getKey())) {
+                if (!ItemManager.INSTANCE.canCraft(base, addition, anvilRecipe.getKey())) {
                     continue;
                 }
                 return anvilRecipe;

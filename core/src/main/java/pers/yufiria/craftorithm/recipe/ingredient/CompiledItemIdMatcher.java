@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.recipe.ingredient;
 
-import crypticlib.util.MaterialHelper;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -9,7 +8,6 @@ import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.item.ItemProvider;
 import pers.yufiria.craftorithm.item.NamespacedItemId;
-import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 
 import java.util.*;
 
@@ -77,7 +75,7 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
     public static CompiledItemIdMatcher ofSingle(@NotNull NamespacedItemId itemId) {
         List<NamespacedItemId> singleList = List.of(itemId);
         if (itemId.isVanillaItem()) {
-            Material material = MaterialHelper.matchMaterial(itemId.toString());
+            Material material = itemId.vanillaMaterial();
             if (material != null) {
                 return new CompiledItemIdMatcher(singleList, material, null, null, null, null, null);
             }
@@ -102,7 +100,7 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
                 continue;
             }
             if (id.isVanillaItem()) {
-                Material material = MaterialHelper.matchMaterial(id.toString());
+                Material material = id.vanillaMaterial();
                 if (material != null) {
                     if (matSet == null) {
                         matSet = EnumSet.noneOf(Material.class);
@@ -202,6 +200,10 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
             : (customIds != null && customIds.contains(id));
     }
 
+    static boolean isAirMaterial(@Nullable Material type) {
+        return type == null || type == Material.AIR || type == Material.CAVE_AIR || type == Material.VOID_AIR;
+    }
+
     @Override
     public boolean matches(@NotNull ItemStack item) {
         if (!hasVanilla && !hasCustom) {
@@ -211,7 +213,7 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
             return false;
         }
         Material type = item.getType();
-        if (type.isAir()) {
+        if (isAirMaterial(type)) {
             return false;
         }
         if (!item.hasItemMeta()) {
@@ -230,7 +232,9 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
             if (!matchesVanillaMaterial(type)) {
                 return false;
             }
-            for (ItemProvider provider : ItemManager.INSTANCE.itemProviders().values()) {
+            ItemProvider[] providers = ItemManager.INSTANCE.itemProviderArray();
+            for (int i = 0; i < providers.length; i++) {
+                ItemProvider provider = providers[i];
                 try {
                     if (provider.matchItemId(item) != null) {
                         return false;
@@ -244,9 +248,8 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
 
         if (!hasVanilla) {
             // 纯自定义材料：只查询目标命名空间对应的物品源，跳过所有无关插件
-            Map<String, ItemProvider> providers = ItemManager.INSTANCE.itemProviders();
             if (singleCustomNamespace != null) {
-                ItemProvider provider = providers.get(singleCustomNamespace);
+                ItemProvider provider = ItemManager.INSTANCE.itemProvider(singleCustomNamespace);
                 if (provider == null) {
                     return false;
                 }
@@ -260,7 +263,7 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
             }
             if (customNamespaces != null) {
                 for (String ns : customNamespaces) {
-                    ItemProvider provider = providers.get(ns);
+                    ItemProvider provider = ItemManager.INSTANCE.itemProvider(ns);
                     if (provider == null) {
                         continue;
                     }
@@ -279,7 +282,9 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
 
         // 混合（原版 + 自定义）：逐个物品源尝试，若被认领则不再回退原版
         boolean claimed = false;
-        for (ItemProvider provider : ItemManager.INSTANCE.itemProviders().values()) {
+        ItemProvider[] providers = ItemManager.INSTANCE.itemProviderArray();
+        for (int i = 0; i < providers.length; i++) {
+            ItemProvider provider = providers[i];
             NamespacedItemId itemId;
             try {
                 itemId = provider.matchItemId(item);
@@ -304,13 +309,12 @@ public final class CompiledItemIdMatcher implements ItemIdIngredientMatcher {
             if (!matchesVanillaMaterial(type)) {
                 return false;
             }
-            return ItemManager.INSTANCE.matchItemId(item, true).isEmpty();
+            return ItemManager.INSTANCE.matchItemIdRaw(item) == null;
         }
-        Optional<NamespacedItemIdStack> matched = ItemManager.INSTANCE.matchItemIdOrVanilla(item, true);
-        if (matched.isEmpty()) {
+        NamespacedItemId itemId = ItemManager.INSTANCE.matchItemIdOrVanillaRaw(item);
+        if (itemId == null) {
             return false;
         }
-        NamespacedItemId itemId = matched.get().itemId();
         if (itemId.isVanillaItem()) {
             return hasVanilla && matchesVanillaMaterial(type);
         }

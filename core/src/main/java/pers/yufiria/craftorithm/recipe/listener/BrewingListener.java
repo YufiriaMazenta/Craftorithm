@@ -88,7 +88,7 @@ public enum BrewingListener implements Listener {
 
             // 检查物品是否能用于酿造
             // 由于spigot和paper都没有办法获取到原版的酿造配方key，只有匹配所有配方的拦截规则才能拦截原版配方
-            if (!ItemManager.INSTANCE.canCraft(new ItemStack[]{input, ingredient}, recipeKey)) {
+            if (!ItemManager.INSTANCE.canCraft(input, ingredient, recipeKey)) {
                 results.set(i, input.clone());
                 continue;
             }

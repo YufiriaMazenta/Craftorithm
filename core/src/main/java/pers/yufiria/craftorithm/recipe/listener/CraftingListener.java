@@ -41,7 +41,7 @@ public enum CraftingListener implements Listener {
             return;
         }
         ItemStack result = recipe.getResult().clone();
-        Player viewer = EventUtils.getViewer(event).orElse(null);
+        Player viewer = EventUtils.getViewerOrNull(event);
         RecipeResultHelper.applyResultProcessing(recipeKey, null, result, viewer);
         inventory.setResult(result);
     }

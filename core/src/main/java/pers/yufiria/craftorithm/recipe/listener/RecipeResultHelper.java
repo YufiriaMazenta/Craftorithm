@@ -3,13 +3,10 @@ package pers.yufiria.craftorithm.recipe.listener;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
-
-import java.util.Optional;
 
 /**
  * 统一的配方产物后处理入口：刷新自定义物品动态组件 + 执行结果处理器链，
@@ -35,9 +32,9 @@ public final class RecipeResultHelper {
         if (recipeKey == null) {
             return;
         }
-        Optional<ResultProcessors> processors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-        if (processors.isPresent()) {
-            processors.get().processItem(source, result, player);
+        ResultProcessors processors = ResultProcessorManager.INSTANCE.getRecipeProcessorsOrNull(recipeKey);
+        if (processors != null) {
+            processors.processItem(source, result, player);
         }
     }
 
