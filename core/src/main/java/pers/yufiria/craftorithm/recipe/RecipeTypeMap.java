@@ -184,7 +184,9 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
                     Object k = keys.get(idx);
                     if (k != null) {
                         Object v = table.get(idx);
-                        action.accept((K) k, v == NULL_VALUE ? null : (V) v);
+                        if (v != null) {
+                            action.accept((K) k, v == NULL_VALUE ? null : (V) v);
+                        }
                     }
                 }
                 word &= (word - 1L);
@@ -289,22 +291,37 @@ public class RecipeTypeMap<K extends RecipeType, V> implements Map<K, V> {
 
         @Override
         public boolean contains(Object o) {
-            if (!(o instanceof Entry<?, ?> e)) {
+            if (!(o instanceof Entry<?, ?> e) || !(e.getKey() instanceof RecipeType rt)) {
                 return false;
             }
-            if (!containsKey(e.getKey())) {
+            int typeId = rt.typeId();
+            if (typeId < 0 || typeId > MAX_ID) {
                 return false;
             }
-            return Objects.equals(get(e.getKey()), e.getValue());
+            Object raw = table.get(typeId);
+            if (raw == null) {
+                return false;
+            }
+            return Objects.equals(raw == NULL_VALUE ? null : raw, e.getValue());
         }
 
         @Override
         public boolean remove(Object o) {
-            if (o instanceof Entry<?, ?> e && containsKey(e.getKey()) && Objects.equals(get(e.getKey()), e.getValue())) {
-                RecipeTypeMap.this.remove(e.getKey());
+            if (!(o instanceof Entry<?, ?> e) || !(e.getKey() instanceof RecipeType rt)) {
+                return false;
+            }
+            int typeId = rt.typeId();
+            if (typeId < 0 || typeId > MAX_ID) {
+                return false;
+            }
+            synchronized (writeLock) {
+                Object raw = table.get(typeId);
+                if (raw == null || !Objects.equals(raw == NULL_VALUE ? null : raw, e.getValue())) {
+                    return false;
+                }
+                removeByIndex(typeId);
                 return true;
             }
-            return false;
         }
 
         @Override
