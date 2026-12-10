@@ -4,14 +4,14 @@ import crypticlib.script.ScriptValue;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.item.ItemManager;
+import pers.yufiria.craftorithm.item.NamespacedItemId;
 
 public class ScriptUtils {
 
     public static ScriptValue resolveItemId(@Nullable ItemStack item) {
         if (item == null) return ScriptValue.nil();
-        return ItemManager.INSTANCE.matchItemId(item, false)
-            .map(id -> ScriptValue.of(id.itemId().toString()))
-            .orElseGet(() -> ScriptValue.of(item.getType().getKey().toString()));
+        NamespacedItemId itemId = ItemManager.INSTANCE.matchItemIdOrVanillaRaw(item);
+        return ScriptValue.of(itemId != null ? itemId.toString() : item.getType().getKey().toString());
     }
 
     public static ScriptValue resolveItemAmount(@Nullable ItemStack item) {

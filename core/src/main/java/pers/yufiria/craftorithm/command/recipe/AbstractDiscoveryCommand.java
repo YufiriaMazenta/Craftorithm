@@ -5,7 +5,6 @@ import crypticlib.command.CommandContext;
 import crypticlib.command.CommandInfo;
 import crypticlib.lang.node.StringLang;
 import org.bukkit.Bukkit;
-import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
@@ -16,10 +15,8 @@ import pers.yufiria.craftorithm.util.CommandUtils;
 import pers.yufiria.craftorithm.util.LangUtils;
 import pers.yufiria.craftorithm.util.PlayerUtils;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -74,12 +71,7 @@ abstract class AbstractDiscoveryCommand extends AbstractSubcommand {
             return PlayerUtils.onlinePlayerNames();
         }
         if (args.size() == 2) {
-            Set<NamespacedKey> keys = RecipeManager.INSTANCE.serverRecipeKeys();
-            List<String> list = new ArrayList<>(keys.size());
-            for (NamespacedKey key : keys) {
-                list.add(key.toString());
-            }
-            return list;
+            return List.copyOf(RecipeManager.INSTANCE.serverRecipeKeyStrings());
         }
         return null;
     }

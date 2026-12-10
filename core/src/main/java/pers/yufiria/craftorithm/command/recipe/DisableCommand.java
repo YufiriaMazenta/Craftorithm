@@ -61,11 +61,13 @@ public final class DisableCommand extends AbstractSubcommand {
         if (args.size() <= 1) {
             //补全时可能还没有任何参数, 直接取 args.get(0) 会越界
             String prefix = args.isEmpty() ? "" : args.get(0);
-            var keys = RecipeManager.INSTANCE.serverRecipeKeys();
-            List<String> tabList = new ArrayList<>(prefix.isEmpty() ? keys.size() : 32);
-            for (NamespacedKey recipeKey : keys) {
-                String str = recipeKey.toString();
-                if (prefix.isEmpty() || str.contains(prefix)) {
+            var keyStrings = RecipeManager.INSTANCE.serverRecipeKeyStrings();
+            if (prefix.isEmpty()) {
+                return List.copyOf(keyStrings);
+            }
+            List<String> tabList = new ArrayList<>(32);
+            for (String str : keyStrings) {
+                if (str.contains(prefix)) {
                     tabList.add(str);
                 }
             }

@@ -71,14 +71,17 @@ public final class DisplayCommand extends AbstractSubcommand {
         List<String> args = context.args();
         if (args.size() <= 1) {
             Set<NamespacedKey> craftorithmKeys = RecipeManager.INSTANCE.craftorithmRecipes().keySet();
-            Set<NamespacedKey> serverKeys = RecipeManager.INSTANCE.serverRecipeKeys();
-            List<String> result = new ArrayList<>(craftorithmKeys.size() + serverKeys.size());
+            Set<String> serverKeyStrings = RecipeManager.INSTANCE.serverRecipeKeyStrings();
+            List<String> result = new ArrayList<>(craftorithmKeys.size() + serverKeyStrings.size());
+            Set<String> seen = HashSet.newHashSet(craftorithmKeys.size());
             for (NamespacedKey key : craftorithmKeys) {
-                result.add(key.toString());
+                String str = key.toString();
+                seen.add(str);
+                result.add(str);
             }
-            for (NamespacedKey key : serverKeys) {
-                if (!craftorithmKeys.contains(key)) {
-                    result.add(key.toString());
+            for (String serverKeyStr : serverKeyStrings) {
+                if (!seen.contains(serverKeyStr)) {
+                    result.add(serverKeyStr);
                 }
             }
             return result;

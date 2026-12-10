@@ -329,9 +329,12 @@ public class RecipeUtils {
         }
 
         List<NamespacedKey> matched = new ArrayList<>();
-        for (NamespacedKey key : RecipeManager.INSTANCE.serverRecipeKeys()) {
-            if (pattern.matcher(key.toString()).matches()) {
-                matched.add(key);
+        for (String keyStr : RecipeManager.INSTANCE.serverRecipeKeyStrings()) {
+            if (pattern.matcher(keyStr).matches()) {
+                NamespacedKey key = NamespacedKey.fromString(keyStr);
+                if (key != null) {
+                    matched.add(key);
+                }
             }
         }
         return matched;
