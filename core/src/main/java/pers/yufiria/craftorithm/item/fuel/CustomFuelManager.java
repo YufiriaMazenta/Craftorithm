@@ -92,21 +92,21 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
     private static final int FUEL_SLOT = 1;
 
     private static final int MATERIAL_COUNT = Material.values().length;
-    private static final FuelSnapshot EMPTY_SNAPSHOT = new FuelSnapshot(new int[MATERIAL_COUNT], false, true);
 
     private record FuelSnapshot(int[] vanillaBurnTimes, boolean hasCustomNamespaceFuels, boolean empty) {
+        static final FuelSnapshot EMPTY = new FuelSnapshot(new int[Material.values().length], false, true);
     }
 
     //重载在异步线程进行, 而该表会被主线程的燃料事件读取, 因此使用并发表并提供不可修改视图
     private final Map<NamespacedItemId, Integer> fuels = new ConcurrentHashMap<>();
     private final Lazy<Map<NamespacedItemId, Integer>> lazyFuelsView = Lazy.of(() -> Collections.unmodifiableMap(fuels));
-    private volatile FuelSnapshot fuelSnapshot = new FuelSnapshot(new int[Material.values().length], false, true);
+    private volatile FuelSnapshot fuelSnapshot = FuelSnapshot.EMPTY;
     private volatile BukkitConfigWrapper config;
     private final Object fuelConfigAccessLock = new Object();
 
     private void rebuildFuelSnapshot() {
         if (fuels.isEmpty()) {
-            fuelSnapshot = EMPTY_SNAPSHOT;
+            fuelSnapshot = FuelSnapshot.EMPTY;
             return;
         }
         int[] vanillaBurnTimes = new int[MATERIAL_COUNT];
@@ -506,7 +506,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
             case RELOAD -> reload();
             case DISABLE -> {
                 fuels.clear();
-                fuelSnapshot = EMPTY_SNAPSHOT;
+                fuelSnapshot = FuelSnapshot.EMPTY;
             }
             default -> {
             }

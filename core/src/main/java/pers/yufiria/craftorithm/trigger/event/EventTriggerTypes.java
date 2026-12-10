@@ -46,6 +46,7 @@ public enum EventTriggerTypes {
     private final Set<String> registeredTypeKeys = ConcurrentHashMap.newKeySet();
     private final Map<String, EventRegistration> registrations = new ConcurrentHashMap<>();
     private final Map<String, Listener> activeListeners = new ConcurrentHashMap<>();
+    private volatile Set<String> desiredTypeKeys = Set.of();
 
     public void init() {
         // PlayerEvent 子类
@@ -309,11 +310,26 @@ public enum EventTriggerTypes {
     /**
      * 根据当前启用的触发器类型按需同步 Bukkit 事件监听器：
      * 仅注册存在启用触发器的事件类型，无触发器的高频事件（如 PlayerMoveEvent）零监听开销。
+     * 在异步重载线程调用时，通过全局主线程调度器应用最新的 {@link #desiredTypeKeys} 快照。
      */
-    public synchronized void syncListeners(Set<String> activeTypeKeys) {
+    public void syncListeners(Set<String> activeTypeKeys) {
+        Set<String> desired = Set.copyOf(activeTypeKeys);
+        desiredTypeKeys = desired;
+        if (desired.isEmpty() && activeListeners.isEmpty()) {
+            return;
+        }
+        if (Bukkit.getServer() == null || Bukkit.isPrimaryThread()) {
+            applyDesiredListeners();
+        } else {
+            CrypticLibBukkit.scheduler().submit(this::applyDesiredListeners);
+        }
+    }
+
+    private synchronized void applyDesiredListeners() {
+        Set<String> target = desiredTypeKeys;
         // 注销不再有启用触发器的事件监听器
         activeListeners.entrySet().removeIf(entry -> {
-            if (activeTypeKeys.contains(entry.getKey())) {
+            if (target.contains(entry.getKey())) {
                 return false;
             }
             HandlerList.unregisterAll(entry.getValue());
@@ -321,7 +337,7 @@ public enum EventTriggerTypes {
             return true;
         });
         // 为新增的启用触发器类型按需注册事件监听器
-        for (String typeKey : activeTypeKeys) {
+        for (String typeKey : target) {
             EventRegistration registration = registrations.get(typeKey);
             if (registration != null && registeredTypeKeys.add(typeKey)) {
                 Listener listener = registerEventListener(registration.type(), registration.eventIsAsync());
@@ -334,6 +350,7 @@ public enum EventTriggerTypes {
      * 插件禁用时调用，注销动态监听器并清空注册状态，以便重新启用后重新注册
      */
     public synchronized void reset() {
+        desiredTypeKeys = Set.of();
         for (Listener listener : activeListeners.values()) {
             HandlerList.unregisterAll(listener);
         }

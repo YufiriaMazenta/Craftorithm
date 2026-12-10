@@ -106,6 +106,8 @@ public final class NamespacedItemId {
             if (material != null) {
                 return fromMaterial(material);
             }
+            Material lowerMaterial = VANILLA_KEY_TO_MATERIAL.get(itemId.toLowerCase(Locale.ROOT));
+            return new NamespacedItemId(namespace, itemId, lowerMaterial);
         }
         return new NamespacedItemId(namespace, itemId, null);
     }
@@ -129,7 +131,8 @@ public final class NamespacedItemId {
             if (material != null) {
                 return fromMaterial(material);
             }
-            return new NamespacedItemId(NamespacedKey.MINECRAFT, key, null);
+            Material lowerMaterial = VANILLA_KEY_TO_MATERIAL.get(key.toLowerCase(Locale.ROOT));
+            return new NamespacedItemId(NamespacedKey.MINECRAFT, key, lowerMaterial);
         }
         return new NamespacedItemId(string.substring(0, splitIndex), string.substring(splitIndex + 1), null);
     }
