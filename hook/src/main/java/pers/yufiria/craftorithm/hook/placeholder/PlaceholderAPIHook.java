@@ -19,6 +19,8 @@ public enum PlaceholderAPIHook implements PluginHook, LifecycleTask {
 
     INSTANCE;
 
+    private boolean hooked = false;
+
     @Override
     public String pluginName() {
         return "PlaceholderAPI";
@@ -29,12 +31,17 @@ public enum PlaceholderAPIHook implements PluginHook, LifecycleTask {
         boolean pluginEnabled = isPluginEnabled();
         if (pluginEnabled) {
             CraftorithmPlaceholders.INSTANCE.register();
+            hooked = true;
         }
         return pluginEnabled;
     }
 
     @Override
     public void unhook() {
+        if (!hooked) {
+            return;
+        }
+        hooked = false;
         CraftorithmPlaceholders.INSTANCE.unregister();
     }
 

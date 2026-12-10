@@ -38,21 +38,24 @@ public class FakeResultPreviewPacketListener extends PacketAdapter {
 
         PacketType packetType = event.getPacketType();
         Optional<ItemStack> fakeResultOpt = FakeResultDataHandler.INSTANCE.getRecipeFakeResult(recipeKey);
-        fakeResultOpt.ifPresent(fakeResult -> {
-            if (packetType.equals(PacketType.Play.Server.SET_SLOT)) {
-                int slot = event.getPacket().getIntegers().read(2);
-                if (slot != cacheRecipeData.resultSlot()) {
-                    return;
-                }
-                event.getPacket().getItemModifier().write(0, fakeResult);
-            } else if (packetType.equals(PacketType.Play.Server.WINDOW_ITEMS)) {
-                List<ItemStack> items = event.getPacket().getItemListModifier().read(0);
-                if (items != null && !items.isEmpty()) {
-                    items.set(cacheRecipeData.resultSlot(), fakeResult);
-                    event.getPacket().getItemListModifier().write(0, items);
-                }
+        if (fakeResultOpt.isEmpty()) {
+            return;
+        }
+        ItemStack fakeResult = fakeResultOpt.get();
+        int resultSlot = cacheRecipeData.resultSlot();
+        if (packetType.equals(PacketType.Play.Server.SET_SLOT)) {
+            int slot = event.getPacket().getIntegers().read(2);
+            if (slot != resultSlot) {
+                return;
             }
-        });
+            event.getPacket().getItemModifier().write(0, fakeResult);
+        } else if (packetType.equals(PacketType.Play.Server.WINDOW_ITEMS)) {
+            List<ItemStack> items = event.getPacket().getItemListModifier().read(0);
+            if (items != null && resultSlot >= 0 && resultSlot < items.size()) {
+                items.set(resultSlot, fakeResult);
+                event.getPacket().getItemListModifier().write(0, items);
+            }
+        }
 
     }
 

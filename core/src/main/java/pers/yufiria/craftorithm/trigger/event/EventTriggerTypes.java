@@ -9,6 +9,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -38,8 +39,13 @@ public enum EventTriggerTypes {
 
     INSTANCE;
 
-    // 已注册过监听器的类型key（Bukkit 在插件禁用时会注销监听器，重新启用后需重新注册）
+    private record EventRegistration(GenericEventTriggerType type, boolean eventIsAsync) {
+    }
+
+    // 已注册过监听器的类型key（按需注册：仅在存在对应启用触发器时向 Bukkit 注册监听器）
     private final Set<String> registeredTypeKeys = ConcurrentHashMap.newKeySet();
+    private final Map<String, EventRegistration> registrations = new ConcurrentHashMap<>();
+    private final Map<String, Listener> activeListeners = new ConcurrentHashMap<>();
 
     public void init() {
         // PlayerEvent 子类
@@ -301,9 +307,38 @@ public enum EventTriggerTypes {
     }
 
     /**
-     * 插件禁用时调用，清空监听器注册状态，以便重新启用后重新注册
+     * 根据当前启用的触发器类型按需同步 Bukkit 事件监听器：
+     * 仅注册存在启用触发器的事件类型，无触发器的高频事件（如 PlayerMoveEvent）零监听开销。
      */
-    public void reset() {
+    public synchronized void syncListeners(Set<String> activeTypeKeys) {
+        // 注销不再有启用触发器的事件监听器
+        activeListeners.entrySet().removeIf(entry -> {
+            if (activeTypeKeys.contains(entry.getKey())) {
+                return false;
+            }
+            HandlerList.unregisterAll(entry.getValue());
+            registeredTypeKeys.remove(entry.getKey());
+            return true;
+        });
+        // 为新增的启用触发器类型按需注册事件监听器
+        for (String typeKey : activeTypeKeys) {
+            EventRegistration registration = registrations.get(typeKey);
+            if (registration != null && registeredTypeKeys.add(typeKey)) {
+                Listener listener = registerEventListener(registration.type(), registration.eventIsAsync());
+                activeListeners.put(typeKey, listener);
+            }
+        }
+    }
+
+    /**
+     * 插件禁用时调用，注销动态监听器并清空注册状态，以便重新启用后重新注册
+     */
+    public synchronized void reset() {
+        for (Listener listener : activeListeners.values()) {
+            HandlerList.unregisterAll(listener);
+        }
+        activeListeners.clear();
+        registrations.clear();
         registeredTypeKeys.clear();
     }
 
@@ -350,15 +385,15 @@ public enum EventTriggerTypes {
     }
 
     private void register(GenericEventTriggerType type, boolean eventIsAsync) {
-        //类型注册幂等；监听器只能注册一次，插件禁用后由 reset() 清空状态以允许重新注册
+        // 仅注册类型元信息，实际 Bukkit 监听器由 syncListeners 按需挂载
         TriggerManager.INSTANCE.regTriggerType(type);
-        if (registeredTypeKeys.add(type.typeKey())) {
-            registerEventListener(type, eventIsAsync);
-        }
+        registrations.put(type.typeKey(), new EventRegistration(type, eventIsAsync));
     }
 
-    private void registerEventListener(GenericEventTriggerType type, boolean eventIsAsync) {
-        EventExecutor executor = (listener, event) -> {
+    private Listener registerEventListener(GenericEventTriggerType type, boolean eventIsAsync) {
+        Listener listener = new Listener() {
+        };
+        EventExecutor executor = (l, event) -> {
             if (!type.eventClass().isInstance(event)) return;
             //该类型没有任何触发器时, 跳过上下文提取, 避免高频事件的无谓开销
             if (!TriggerManager.INSTANCE.hasAnyTrigger(type)) return;
@@ -378,13 +413,13 @@ public enum EventTriggerTypes {
         };
         Bukkit.getPluginManager().registerEvent(
             type.eventClass(),
-            new Listener() {
-            },
+            listener,
             EventPriority.HIGHEST,
             executor,
             Craftorithm.instance(),
             true
         );
+        return listener;
     }
 
 }

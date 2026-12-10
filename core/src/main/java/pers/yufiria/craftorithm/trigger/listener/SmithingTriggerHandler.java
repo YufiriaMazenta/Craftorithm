@@ -46,6 +46,7 @@ public enum SmithingTriggerHandler implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSmithing(SmithItemEvent event) {
+        if (!TriggerListenerUtils.isRealCraftClick(event)) return;
         if (!TriggerManager.INSTANCE.hasTrigger(
             CraftTriggerTypes.SMITHING,
             RecipeManager.INSTANCE.getRecipeKey(event.getInventory().getRecipe())
@@ -55,7 +56,6 @@ public enum SmithingTriggerHandler implements Listener {
         }
         TriggerContext ctx = CraftTriggerTypes.SMITHING.extractContext(event);
         if (ctx == null) return;
-        if (!TriggerListenerUtils.isRealCraftClick(event)) return;
         TriggerManager.INSTANCE.fire(CraftTriggerTypes.SMITHING, ctx);
     }
 

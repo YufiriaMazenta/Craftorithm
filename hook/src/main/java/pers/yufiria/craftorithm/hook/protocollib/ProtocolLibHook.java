@@ -23,6 +23,8 @@ public enum ProtocolLibHook implements PluginHook, LifecycleTask {
 
     INSTANCE;
 
+    private boolean hooked = false;
+
     @Override
     public void onLifecycle(CrypticLibPlugin plugin, LifecyclePhase lifeCycle) {
         switch (lifeCycle) {
@@ -50,11 +52,16 @@ public enum ProtocolLibHook implements PluginHook, LifecycleTask {
         ProtocolManager protocolManager = ProtocolLibrary.getProtocolManager();
         protocolManager.addPacketListener(FakeResultPreviewPacketListener.INSTANCE);
         FakeResultDataHandler.INSTANCE.setSupportFakeResult(true);
+        hooked = true;
         return true;
     }
 
     @Override
     public void unhook() {
+        if (!hooked) {
+            return;
+        }
+        hooked = false;
         ProtocolLibrary.getProtocolManager().removePacketListeners(Craftorithm.instance());
     }
 

@@ -29,7 +29,6 @@ import pers.yufiria.craftorithm.util.LangUtils;
 import java.io.File;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListMap;
 
 @LifecycleTaskConfig(
     schedules = {
@@ -44,9 +43,16 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
     public final File ITEM_FILE_FOLDER = new File(Craftorithm.instance().getDataFolder(), "items");
     //玩家通过界面创建物品时使用的物品命名空间
     public static final String PLUGIN_CREATED_NAMESPACE = "plugin_created";
-    private final Map<ItemBucketKey, Map<String, ItemStack>> itemBuckets;
+    private static final String PLUGIN_CREATED_PREFIX = PLUGIN_CREATED_NAMESPACE + ":";
+    private static final int MATERIAL_COUNT = Material.values().length;
+    private static final boolean[] EMPTY_MATERIAL_MASK = new boolean[MATERIAL_COUNT];
+
+    private final Object bucketWriteLock = new Object();
+    private final Map<ItemBucketKey, BucketEntry[]> itemBuckets;
     private final Map<String, ItemStack> idItemMap;
     private final Map<String, BukkitConfigWrapper> itemConfigFileMap;
+    private volatile boolean[] bucketMaterials = new boolean[Material.values().length];
+    private volatile boolean hasItems = false;
 
     /**
      * 同一物品桶内存在多个相似物品时, 决定优先返回哪一个ID
@@ -55,14 +61,13 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
      * 同类之间按ID字典序排列, 保证同一物品每次解析出的ID都是稳定的
      */
     private static final Comparator<String> ITEM_ID_ORDER = Comparator
-        .comparingInt((String itemId) -> itemId.startsWith(PLUGIN_CREATED_NAMESPACE + ":") ? 1 : 0)
+        .comparingInt((String itemId) -> itemId.startsWith(PLUGIN_CREATED_PREFIX) ? 1 : 0)
         .thenComparing(Comparator.naturalOrder());
 
-    /**
-     * 创建物品桶, 桶内条目按 {@link #ITEM_ID_ORDER} 有序, 依赖其迭代顺序做ID匹配
-     */
-    private static Map<String, ItemStack> newItemBucketMap() {
-        return new ConcurrentSkipListMap<>(ITEM_ID_ORDER);
+    private static final Comparator<BucketEntry> BUCKET_ENTRY_ORDER =
+        (a, b) -> ITEM_ID_ORDER.compare(a.rawId(), b.rawId());
+
+    private record BucketEntry(String rawId, NamespacedItemId namespacedId, ItemStack sample) {
     }
 
     CraftorithmItemProvider() {
@@ -78,17 +83,22 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
 
     @Override
     public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
-        ItemBucketKey bucketKey = ItemBucketKey.of(itemStack);
-        Map<String, ItemStack> itemMap = this.itemBuckets.get(bucketKey);
-        if (itemMap == null) {
+        if (!hasItems) {
             return null;
         }
-
-        //桶内条目按 ITEM_ID_ORDER 有序, 命中即返回第一个即为优先级最高的ID
-        for (Map.Entry<String, ItemStack> itemStackEntry : itemMap.entrySet()) {
-            ItemStack item = itemStackEntry.getValue();
-            if (item.isSimilar(itemStack)) {
-                return NamespacedItemId.of(namespace(), itemStackEntry.getKey());
+        Material type = itemStack.getType();
+        if (!bucketMaterials[type.ordinal()]) {
+            return null;
+        }
+        BucketEntry[] entries = this.itemBuckets.get(ItemBucketKey.of(type, itemStack.getItemMeta()));
+        if (entries == null) {
+            return null;
+        }
+        //桶内条目已按 ITEM_ID_ORDER 预排序, 命中即返回预分配的 NamespacedItemId
+        for (int i = 0; i < entries.length; i++) {
+            BucketEntry entry = entries[i];
+            if (entry.sample().isSimilar(itemStack)) {
+                return entry.namespacedId();
             }
         }
         return null;
@@ -120,8 +130,9 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
     }
 
     private void loadItems() {
-        itemBuckets.clear();
-        idItemMap.clear();
+        Map<String, ItemStack> loadedIdMap = new HashMap<>();
+        Map<ItemBucketKey, List<BucketEntry>> stagedBuckets = new HashMap<>();
+        boolean[] nextMaterials = new boolean[MATERIAL_COUNT];
         for (Map.Entry<String, BukkitConfigWrapper> entry : itemConfigFileMap.entrySet()) {
             String namespace = entry.getKey();
             BukkitConfigWrapper itemFile = entry.getValue();
@@ -132,18 +143,83 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
                     if (item == null) {
                         throw new NullPointerException("Item " + itemKey + " is null");
                     }
-                    String namespacedItemId = namespace + ":" + itemKey;
-                    idItemMap.put(namespacedItemId, item);
-                    itemBuckets.computeIfAbsent(
-                        ItemBucketKey.of(item),
-                        fp -> newItemBucketMap()
-                    ).put(namespacedItemId, item);
+                    String rawId = namespace + ":" + itemKey;
+                    loadedIdMap.put(rawId, item);
+                    nextMaterials[item.getType().ordinal()] = true;
+                    BucketEntry bucketEntry = new BucketEntry(rawId, NamespacedItemId.of(namespace(), rawId), item);
+                    stagedBuckets.computeIfAbsent(ItemBucketKey.of(item), fp -> new ArrayList<>()).add(bucketEntry);
                 } catch (Exception e) {
                     LangUtils.info(Languages.ITEM_LOAD_EXCEPTION, CollectionsUtils.newStringHashMap("<item_name>", itemKey));
                     CrypticLib.error("Failed to load item " + itemKey, e);
                 }
             }
         }
+        synchronized (bucketWriteLock) {
+            itemBuckets.clear();
+            idItemMap.clear();
+            idItemMap.putAll(loadedIdMap);
+            for (Map.Entry<ItemBucketKey, List<BucketEntry>> bucketEntry : stagedBuckets.entrySet()) {
+                List<BucketEntry> list = bucketEntry.getValue();
+                list.sort(BUCKET_ENTRY_ORDER);
+                itemBuckets.put(bucketEntry.getKey(), list.toArray(new BucketEntry[0]));
+            }
+            bucketMaterials = loadedIdMap.isEmpty() ? EMPTY_MATERIAL_MASK : nextMaterials;
+            hasItems = !loadedIdMap.isEmpty();
+        }
+    }
+
+    private void rebuildMaterialMaskLocked() {
+        if (itemBuckets.isEmpty()) {
+            bucketMaterials = EMPTY_MATERIAL_MASK;
+            hasItems = false;
+            return;
+        }
+        boolean[] next = new boolean[MATERIAL_COUNT];
+        for (ItemBucketKey key : itemBuckets.keySet()) {
+            next[key.material().ordinal()] = true;
+        }
+        bucketMaterials = next;
+        hasItems = true;
+    }
+
+    private static BucketEntry[] removeFromBucket(BucketEntry[] existing, String rawId) {
+        if (existing == null) {
+            return null;
+        }
+        int idx = -1;
+        for (int i = 0; i < existing.length; i++) {
+            if (existing[i].rawId().equals(rawId)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx == -1) {
+            return existing;
+        }
+        if (existing.length == 1) {
+            return null;
+        }
+        BucketEntry[] next = new BucketEntry[existing.length - 1];
+        System.arraycopy(existing, 0, next, 0, idx);
+        System.arraycopy(existing, idx + 1, next, idx, existing.length - idx - 1);
+        return next;
+    }
+
+    private static BucketEntry[] upsertInBucket(@Nullable BucketEntry[] existing, BucketEntry entry) {
+        if (existing == null || existing.length == 0) {
+            return new BucketEntry[]{entry};
+        }
+        for (int i = 0; i < existing.length; i++) {
+            if (existing[i].rawId().equals(entry.rawId())) {
+                BucketEntry[] replaced = existing.clone();
+                replaced[i] = entry;
+                return replaced;
+            }
+        }
+        BucketEntry[] next = Arrays.copyOf(existing, existing.length + 1);
+        next[existing.length] = entry;
+        Arrays.sort(next, BUCKET_ENTRY_ORDER);
+        return next;
     }
 
     /**
@@ -172,7 +248,7 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
         String itemName = baseName;
         int suffix = 0;
         //按序号递增直到id唯一: 同一材质不同数据的物品必须各占一个id, 否则会互相覆盖
-        while (matchItem(PLUGIN_CREATED_NAMESPACE + ":" + itemName) != null) {
+        while (idItemMap.containsKey(PLUGIN_CREATED_PREFIX + itemName)) {
             itemName = baseName + "_" + (++suffix);
         }
         return new NamespacedItemIdStack(
@@ -196,23 +272,19 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
         ItemStack snapshot = item.clone();
         snapshot.setAmount(1);
         String namespaceItemId = namespace + ":" + itemName;
-        idItemMap.compute(namespaceItemId, (id, previous) -> {
+        NamespacedItemId resultId = NamespacedItemId.of(namespace(), namespaceItemId);
+        synchronized (bucketWriteLock) {
+            ItemStack previous = idItemMap.put(namespaceItemId, snapshot);
             if (previous != null) {
                 //材质/模型变化时新旧物品分属不同桶, 必须注销旧样本, 否则旧物品仍能认领此ID
-                itemBuckets.computeIfPresent(ItemBucketKey.of(previous), (key, bucket) -> {
-                    bucket.remove(id);
-                    return bucket.isEmpty() ? null : bucket;
-                });
+                ItemBucketKey oldKey = ItemBucketKey.of(previous);
+                itemBuckets.computeIfPresent(oldKey, (key, bucket) -> removeFromBucket(bucket, namespaceItemId));
             }
-            itemBuckets.compute(ItemBucketKey.of(snapshot), (key, bucket) -> {
-                if (bucket == null) {
-                    bucket = newItemBucketMap();
-                }
-                bucket.put(id, snapshot);
-                return bucket;
-            });
-            return snapshot;
-        });
+            ItemBucketKey newKey = ItemBucketKey.of(snapshot);
+            BucketEntry newEntry = new BucketEntry(namespaceItemId, resultId, snapshot);
+            itemBuckets.compute(newKey, (key, bucket) -> upsertInBucket(bucket, newEntry));
+            rebuildMaterialMaskLocked();
+        }
         CrypticLibBukkit.scheduler().async().submit(() -> {
             BukkitConfigWrapper itemConfigWrapper = itemConfigFileMap.computeIfAbsent(namespace, ns -> {
                 File itemFile = new File(ITEM_FILE_FOLDER, ns + ".yml");
@@ -224,10 +296,7 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
             itemConfigWrapper.set(itemName, snapshot);
             itemConfigWrapper.saveConfig();
         });
-        return NamespacedItemId.of(
-            namespace(),
-            namespaceItemId
-        );
+        return resultId;
     }
 
     public Map<String, ItemStack> idItemMap() {
@@ -268,9 +337,13 @@ public enum CraftorithmItemProvider implements ItemPluginHook, ItemProvider, Lif
                 loadItems();
             }
             case DISABLE -> {
-                itemBuckets.clear();
-                idItemMap.clear();
-                itemConfigFileMap.clear();
+                synchronized (bucketWriteLock) {
+                    itemBuckets.clear();
+                    idItemMap.clear();
+                    itemConfigFileMap.clear();
+                    bucketMaterials = EMPTY_MATERIAL_MASK;
+                    hasItems = false;
+                }
             }
         }
     }

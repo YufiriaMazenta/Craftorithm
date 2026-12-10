@@ -14,11 +14,9 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import pers.yufiria.craftorithm.item.ItemManager;
-import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
-import pers.yufiria.craftorithm.util.PlayerUtils;
+import pers.yufiria.craftorithm.item.NamespacedItemId;
 
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * 内置条件函数模块
@@ -64,20 +62,17 @@ public enum ConditionModule implements ScriptModule {
             CrypticLib.error("Invalid namespaced key: <key>", Map.of("<key>", recipeKeyStr));
             return ScriptValue.of(false);
         }
-        NamespacedKey recipeKey = new NamespacedKey(key.namespace(), key.key());
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.of(false);
         }
-        Player player = playerOpt.get();
+        NamespacedKey recipeKey = new NamespacedKey(key.namespace(), key.key());
         return ScriptValue.of(player.hasDiscoveredRecipe(recipeKey));
     }
 
     /**
      * 获取物品的id，物品对象需要在args中
      * 如果一个物品它不是已经定义的物品，那么将返回原版的id
-     *
-     * @return
      */
     private ScriptValue matchItemId(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) {
@@ -87,36 +82,34 @@ public enum ConditionModule implements ScriptModule {
         if (!value.isObject()) {
             return ScriptValue.nil();
         }
-        ScriptValue.ObjectValue objectValue = (ScriptValue.ObjectValue) value;
-        Object object = objectValue.value();
+        Object object = ((ScriptValue.ObjectValue) value).value();
         if (!(object instanceof ItemStack itemStack)) {
             return ScriptValue.nil();
         }
-        Optional<NamespacedItemIdStack> idStackOpt = ItemManager.INSTANCE.matchItemIdOrVanilla(itemStack, true);
-        return idStackOpt.map(namespacedItemIdStack -> ScriptValue.of(namespacedItemIdStack.itemId().toString())).orElseGet(ScriptValue::nil);
+        NamespacedItemId itemId = ItemManager.INSTANCE.matchItemIdOrVanillaRaw(itemStack);
+        return itemId != null ? ScriptValue.of(itemId.toString()) : ScriptValue.nil();
     }
 
     private ScriptValue.Bool perm(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.Bool.of(false);
-        String perm = args[0].asString();
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.Bool.of(false);
         }
-        Player player = playerOpt.get();
-        perm = BukkitTextProcessor.placeholder(player, perm);
+        String perm = args[0].asString();
+        if (perm.indexOf('%') >= 0) {
+            perm = BukkitTextProcessor.placeholder(player, perm);
+        }
         return ScriptValue.Bool.of(player.hasPermission(perm));
     }
 
     private ScriptValue papi(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.nil();
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
-        String placeholder = args[0].asString();
-        String resolved = BukkitTextProcessor.placeholder(player, placeholder);
+        String resolved = BukkitTextProcessor.placeholder(player, args[0].asString());
         try {
             return ScriptValue.of(Double.parseDouble(resolved));
         } catch (NumberFormatException e) {
@@ -125,84 +118,76 @@ public enum ConditionModule implements ScriptModule {
     }
 
     private ScriptValue level(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         return ScriptValue.of(player.getLevel());
     }
 
     private ScriptValue world(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
+        String worldName = player.getWorld().getName();
         if (args.length == 0) {
-            return ScriptValue.of(player.getWorld().getName());
+            return ScriptValue.of(worldName);
         }
-        String expected = args[0].asString();
-        return ScriptValue.of(player.getWorld().getName().equals(expected));
+        return ScriptValue.of(worldName.equals(args[0].asString()));
     }
 
     private ScriptValue gameMode(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
+        String modeName = player.getGameMode().name();
         if (args.length == 0) {
-            return ScriptValue.of(player.getGameMode().name());
+            return ScriptValue.of(modeName);
         }
-        String expected = args[0].asString();
-        return ScriptValue.of(player.getGameMode().name().equalsIgnoreCase(expected));
+        return ScriptValue.of(modeName.equalsIgnoreCase(args[0].asString()));
     }
 
     private ScriptValue biome(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         String playerBiome = player.getLocation().getBlock().getBiome().getKey().toString();
         if (args.length < 1) {
             return ScriptValue.of(playerBiome);
         }
-        String expected = args[0].asString();
-        return ScriptValue.of(playerBiome.equalsIgnoreCase(expected));
+        return ScriptValue.of(playerBiome.equalsIgnoreCase(args[0].asString()));
     }
 
     private ScriptValue.Bool inWater(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.Bool.of(false);
         }
-        Player player = playerOpt.get();
         Block block = player.getLocation().getBlock();
         return ScriptValue.Bool.of(block.getType() == Material.WATER);
     }
 
     @SuppressWarnings({"all", "removal"})
     private ScriptValue.Bool inRain(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.Bool.of(false);
         }
-        Player player = playerOpt.get();
-        return ScriptValue.Bool.of(player.getLocation().getBlock().getBiome().name().contains("RAIN")
-            || player.getWorld().hasStorm());
+        if (player.getWorld().hasStorm()) {
+            return ScriptValue.Bool.of(true);
+        }
+        return ScriptValue.Bool.of(player.getLocation().getBlock().getBiome().name().contains("RAIN"));
     }
 
     private ScriptValue lightLevel(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = ActionModule.resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-
-        Player player = playerOpt.get();
-        int level = player.getLocation().getBlock().getLightLevel();
-        return ScriptValue.of(level);
+        return ScriptValue.of(player.getLocation().getBlock().getLightLevel());
     }
 
     private ScriptValue item(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
@@ -213,9 +198,7 @@ public enum ConditionModule implements ScriptModule {
         if (eventItem == null) {
             return ScriptValue.of(false);
         }
-        String itemId = eventItem.asString();
-        String expectedId = args[0].asString();
-        return ScriptValue.of(itemId.equals(expectedId));
+        return ScriptValue.of(eventItem.asString().equals(args[0].asString()));
     }
 
 }

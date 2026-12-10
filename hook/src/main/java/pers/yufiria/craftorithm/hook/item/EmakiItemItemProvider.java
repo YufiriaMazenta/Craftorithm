@@ -5,51 +5,37 @@ import emaki.jiuwu.craft.item.api.EmakiItemApi;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum EmakiItemItemProvider implements ItemProvider {
+public final class EmakiItemItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final EmakiItemItemProvider INSTANCE = new EmakiItemItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "emakiitem";
+    private EmakiItemItemProvider() {
+        super("emakiitem");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
         EmakiResult<String> identify = EmakiItemApi.catalog().identify(itemStack);
         if (!identify.isSuccess()) {
             return null;
         }
-        String id;
-        switch (identify) {
-            case EmakiResult.Success<String>(String definitionId) -> id = definitionId;
-            case EmakiResult.Partial<String>(String definitionId, String reasonKey) -> id = definitionId;
-            default -> {
-                return null;
-            }
-        }
-        return NamespacedItemId.of(
-            namespace(),
-            id
-        );
+        return switch (identify) {
+            case EmakiResult.Success<String>(String definitionId) -> definitionId;
+            case EmakiResult.Partial<String>(String definitionId, String reasonKey) -> definitionId;
+            default -> null;
+        };
     }
 
     @Override
     public @Nullable ItemStack matchItem(String itemId) {
         EmakiResult<ItemStack> result = EmakiItemApi.operations().create(itemId, 1);
-        switch (result) {
-            case EmakiResult.Success<ItemStack>(ItemStack stack) -> {
-                return stack;
-            }
-            case EmakiResult.Partial<ItemStack>(ItemStack stack, String ignored) -> {
-                return stack;
-            }
-            default -> {
-                return null;
-            }
-        }
+        return switch (result) {
+            case EmakiResult.Success<ItemStack>(ItemStack stack) -> stack;
+            case EmakiResult.Partial<ItemStack>(ItemStack stack, String ignored) -> stack;
+            default -> null;
+        };
     }
+
 }

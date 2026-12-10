@@ -1,5 +1,6 @@
 package pers.yufiria.craftorithm.trigger;
 
+import crypticlib.BukkitPlayer;
 import crypticlib.CommonPlayer;
 import crypticlib.Invoker;
 import crypticlib.script.ScriptContext;
@@ -12,9 +13,10 @@ import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.Craftorithm;
+import pers.yufiria.craftorithm.item.ItemManager;
+import pers.yufiria.craftorithm.item.NamespacedItemId;
 import pers.yufiria.craftorithm.recipe.RecipeType;
 import pers.yufiria.craftorithm.script.RootScriptContext;
-import pers.yufiria.craftorithm.util.ScriptUtils;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -26,6 +28,7 @@ import java.util.UUID;
  */
 public class TriggerContext {
 
+    private final @Nullable Player player;
     private final @NotNull UUID invokerId;
     private final @Nullable NamespacedKey recipeKey;
     private final @Nullable RecipeType recipeType;
@@ -37,21 +40,36 @@ public class TriggerContext {
         @Nullable RecipeType recipeType,
         @Nullable Map<String, ScriptValue> variables
     ) {
+        this(player, recipeKey, recipeType, variables != null ? new HashMap<>(variables) : new HashMap<>(), false);
+    }
+
+    private TriggerContext(
+        @Nullable Player player,
+        @Nullable NamespacedKey recipeKey,
+        @Nullable RecipeType recipeType,
+        @NotNull Map<String, ScriptValue> ownedVariables,
+        boolean unused
+    ) {
+        this.player = player;
         this.invokerId = player != null ? player.getUniqueId() : Invoker.CONSOLE_UUID;
         this.recipeKey = recipeKey;
         this.recipeType = recipeType;
-        this.variables = variables != null ? new HashMap<>(variables) : new HashMap<>();
+        this.variables = ownedVariables;
+    }
+
+    public static TriggerContext wrapOwned(@Nullable Player player, @NotNull Map<String, ScriptValue> ownedVariables) {
+        return new TriggerContext(player, null, null, ownedVariables, false);
     }
 
     public TriggerContext(@Nullable Player player, @Nullable NamespacedKey recipeKey, @Nullable RecipeType recipeType) {
-        this(player, recipeKey, recipeType, null);
+        this(player, recipeKey, recipeType, new HashMap<>(), false);
     }
 
     /**
      * 控制台触发的上下文（无玩家场景，如发射器合成）
      */
     public TriggerContext(@Nullable NamespacedKey recipeKey, @Nullable RecipeType recipeType) {
-        this(null, recipeKey, recipeType, null);
+        this(null, recipeKey, recipeType, new HashMap<>(), false);
     }
 
     public TriggerContext(@Nullable Player player, @NotNull Map<String, ScriptValue> variables) {
@@ -79,8 +97,23 @@ public class TriggerContext {
      */
     public void putItem(@NotNull String name, @Nullable ItemStack item) {
         if (item == null || item.isEmpty()) return;
-        variables.put(name, ScriptUtils.resolveItemId(item));
-        variables.put(name + "_amount", ScriptUtils.resolveItemAmount(item));
+        NamespacedItemId itemId = ItemManager.INSTANCE.matchItemIdOrVanillaRaw(item);
+        String idString = itemId != null ? itemId.toString() : item.getType().getKey().toString();
+        variables.put(name, ScriptValue.of(idString));
+        variables.put(name + "_amount", ScriptValue.of(item.getAmount()));
+    }
+
+    Invoker resolveInvoker() {
+        if (player != null) {
+            return BukkitPlayer.byPlayer(player);
+        }
+        if (!Invoker.CONSOLE_UUID.equals(invokerId)) {
+            Invoker invoker = CommonPlayer.fromUuid(invokerId).orElse(null);
+            if (invoker != null) {
+                return invoker;
+            }
+        }
+        return Craftorithm.instance().getConsoleInvoker();
     }
 
     /**
@@ -88,15 +121,10 @@ public class TriggerContext {
      * 将事件变量注入为脚本可访问的变量
      */
     public ScriptContext toScriptContext() {
-        Invoker invoker;
-        if (!Invoker.CONSOLE_UUID.equals(invokerId)) {
-            invoker = CommonPlayer.fromUuid(invokerId).orElse(null);
-            if (invoker == null) {
-                invoker = Craftorithm.instance().getConsoleInvoker();
-            }
-        } else {
-            invoker = Craftorithm.instance().getConsoleInvoker();
-        }
+        return toScriptContext(resolveInvoker());
+    }
+
+    ScriptContext toScriptContext(Invoker invoker) {
         ScriptContext ctx = new ScriptContext(invoker, RootScriptContext.INSTANCE);
 
         if (recipeKey != null) {

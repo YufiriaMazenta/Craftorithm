@@ -148,7 +148,11 @@ public enum ResultProcessorManager implements Listener {
                 Map.of("<recipe_key>", recipeKey.asString(), "<processor_type>", componentName)
             );
         }
-        recipeProcessors.put(recipeKey, new ResultProcessors(processors));
+        if (processors.isEmpty()) {
+            recipeProcessors.remove(recipeKey);
+        } else {
+            recipeProcessors.put(recipeKey, new ResultProcessors(processors));
+        }
     }
 
     private void parseAndAddProcessor(List<ResultProcessor> processors, String componentName, ConfigurationSection entry) {
@@ -228,7 +232,11 @@ public enum ResultProcessorManager implements Listener {
                 CrypticLib.error("Invalid copy_components_rules entry '" + ruleStr + "'", throwable);
             }
         }
-        recipeProcessors.put(recipeKey, new ResultProcessors(processors));
+        if (processors.isEmpty()) {
+            recipeProcessors.remove(recipeKey);
+        } else {
+            recipeProcessors.put(recipeKey, new ResultProcessors(processors));
+        }
     }
 
     /**
@@ -258,8 +266,15 @@ public enum ResultProcessorManager implements Listener {
         return recipeProcessors.remove(recipeKey) != null;
     }
 
+    public @Nullable ResultProcessors getRecipeProcessorsOrNull(@Nullable NamespacedKey recipeKey) {
+        if (recipeKey == null || recipeProcessors.isEmpty()) {
+            return null;
+        }
+        return recipeProcessors.get(recipeKey);
+    }
+
     public Optional<ResultProcessors> getRecipeProcessors(NamespacedKey recipeKey) {
-        return Optional.ofNullable(recipeProcessors.get(recipeKey));
+        return Optional.ofNullable(getRecipeProcessorsOrNull(recipeKey));
     }
 
     public void resetRecipeProcessors() {

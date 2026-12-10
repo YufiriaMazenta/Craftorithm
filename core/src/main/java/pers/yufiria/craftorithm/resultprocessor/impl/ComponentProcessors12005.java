@@ -3,19 +3,16 @@ package pers.yufiria.craftorithm.resultprocessor.impl;
 import crypticlib.CrypticLib;
 import crypticlib.CrypticLibPlugin;
 import crypticlib.MinecraftVersion;
-import crypticlib.chat.BukkitTextProcessor;
 import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemRarity;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.inventory.meta.components.FoodComponent;
 import org.bukkit.potion.PotionType;
-import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.resultprocessor.ComponentProcessorFactory;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
 import pers.yufiria.craftorithm.resultprocessor.behavior.BehaviorRegistrar;
@@ -63,7 +60,7 @@ public enum ComponentProcessors12005 implements ComponentProcessorFactory, Lifec
                 .behavior(Behaviors.ADD, ScalarBehaviors.addRequired(
                     setter,
                     data -> ValueProviders.text(data, "value", "", "item_name/value"),
-                    (text, player) -> text.isEmpty() ? null : parseText(text, player)))
+                    (text, player) -> text.isEmpty() ? null : ProcessorUtils.parseText(text, player)))
                 .behavior(Behaviors.REMOVE, ScalarBehaviors.remove(setter));
         }
     },
@@ -191,11 +188,6 @@ public enum ComponentProcessors12005 implements ComponentProcessorFactory, Lifec
     @Override
     public String componentName() {
         return componentName;
-    }
-
-    private static String parseText(String text, @Nullable Player player) {
-        String parsed = player != null ? BukkitTextProcessor.placeholder(player, text) : text;
-        return BukkitTextProcessor.color(parsed);
     }
 
 }

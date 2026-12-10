@@ -10,12 +10,8 @@ import org.bukkit.plugin.TimedRegisteredListener;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.util.EventUtils;
 
-import java.util.*;
-
 @SuppressWarnings("removal")
 public class RecipeCheckTimedRegisteredListener extends TimedRegisteredListener {
-
-    private final UUID uniqueKey = UUID.randomUUID();
 
     public RecipeCheckTimedRegisteredListener(@NotNull Listener pluginListener, @NotNull EventExecutor eventExecutor, @NotNull EventPriority eventPriority, @NotNull Plugin registeredPlugin, boolean listenCancelled) {
         super(pluginListener, eventExecutor, eventPriority, registeredPlugin, listenCancelled);
@@ -29,23 +25,9 @@ public class RecipeCheckTimedRegisteredListener extends TimedRegisteredListener 
         try {
             super.callEvent(event);
         } catch (Throwable throwable) {
-            StackTraceElement[] stackTraceElements = throwable.getStackTrace();
-            List<StackTraceElement> stackTraceElementList = new ArrayList<>(Arrays.asList(stackTraceElements));
-            stackTraceElementList.removeIf(stackTraceElement -> stackTraceElement.getClassName().equals(this.getClass().getName()));
-            throwable.setStackTrace(stackTraceElementList.toArray(new StackTraceElement[0]));
+            RecipeCheckRegisteredListener.stripWrapperFrames(throwable, getClass().getName());
             throw throwable;
         }
-    }
-
-    @Override
-    public boolean equals(Object object) {
-        if (!(object instanceof RecipeCheckTimedRegisteredListener that)) return false;
-        return Objects.equals(uniqueKey, that.uniqueKey);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hashCode(uniqueKey);
     }
 
 }

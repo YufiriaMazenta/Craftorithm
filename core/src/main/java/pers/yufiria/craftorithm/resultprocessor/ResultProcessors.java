@@ -12,18 +12,26 @@ import java.util.List;
  */
 public class ResultProcessors {
 
-    private final List<ResultProcessor> processors;
+    private final ResultProcessor[] processors;
 
     public ResultProcessors(List<ResultProcessor> processors) {
-        this.processors = processors;
+        this.processors = processors.toArray(new ResultProcessor[0]);
+    }
+
+    public boolean isEmpty() {
+        return processors.length == 0;
     }
 
     public void processItem(@Nullable ItemStack sourceItem, ItemStack resultItem, @Nullable Player player) {
+        if (processors.length == 0) {
+            return;
+        }
         //源物品只读: 它的包装不会写回, 多个 copy 类行为共用同一份 meta
         ItemWrapper cachedSource = sourceItem == null ? null : ItemWrapper.readOnly(sourceItem);
         ItemWrapper itemWrapper = ItemWrapper.of(resultItem);
         try {
-            for (ResultProcessor processor : processors) {
+            for (int i = 0; i < processors.length; i++) {
+                ResultProcessor processor = processors[i];
                 try {
                     processor.processItem(cachedSource, itemWrapper, player);
                 } catch (Throwable throwable) {

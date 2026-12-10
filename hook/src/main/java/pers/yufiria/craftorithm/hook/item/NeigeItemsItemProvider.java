@@ -6,44 +6,30 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import pers.neige.neigeitems.item.ItemInfo;
 import pers.neige.neigeitems.manager.ItemManager;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum NeigeItemsItemProvider implements ItemProvider {
+public final class NeigeItemsItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final NeigeItemsItemProvider INSTANCE = new NeigeItemsItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "neige_items";
+    private NeigeItemsItemProvider() {
+        super("neige_items");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
         ItemInfo niItemInfo = ItemManager.INSTANCE.isNiItem(itemStack);
-        if (niItemInfo == null) {
-            return null;
-        }
-        String id = niItemInfo.getId();
-        return NamespacedItemId.of(
-            namespace(),
-            id
-        );
+        return niItemInfo != null ? niItemInfo.getId() : null;
     }
 
     @Override
     public @Nullable ItemStack matchItem(String itemId) {
-        if (!ItemManager.INSTANCE.hasItem(itemId))
-            return null;
         return ItemManager.INSTANCE.getItemStack(itemId);
     }
 
     @Override
-    public @Nullable ItemStack matchItem(String itemId, OfflinePlayer player) {
-        if (!ItemManager.INSTANCE.hasItem(itemId))
-            return null;
+    public @Nullable ItemStack matchItem(String itemId, @Nullable OfflinePlayer player) {
         return ItemManager.INSTANCE.getItemStack(itemId, player);
     }
-
 
 }

@@ -8,25 +8,19 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum CustomFishingItemProvider implements ItemProvider {
+public final class CustomFishingItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final CustomFishingItemProvider INSTANCE = new CustomFishingItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "custom_fishing";
+    private CustomFishingItemProvider() {
+        super("custom_fishing");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
-        String itemId = BukkitCustomFishingPlugin.getInstance().getItemManager().getCustomFishingItemID(itemStack);
-        if (itemId == null) {
-            return null;
-        }
-        return NamespacedItemId.of(namespace(), itemId);
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
+        return BukkitCustomFishingPlugin.getInstance().getItemManager().getCustomFishingItemID(itemStack);
     }
 
     @Override

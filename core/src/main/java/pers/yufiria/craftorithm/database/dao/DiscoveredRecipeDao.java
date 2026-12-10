@@ -25,6 +25,7 @@ import pers.yufiria.craftorithm.recipe.RecipeManager;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 @LifecycleTaskConfig(
     schedules = {
@@ -40,6 +41,8 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
     private CrypticLibRunnable periodSaveTask;
     //本会话已完成数据库恢复的玩家: 没恢复过的快照只是本地内容, 拿它做删除判断会把库里的记录清空
     private final Set<UUID> restoredPlayers = ConcurrentHashMap.newKeySet();
+    //上次成功写入/加载的配方集合快照, 定期保存时集合未变动则跳过整次数据库查询与事务
+    private final Map<UUID, Set<String>> lastSavedRecipes = new ConcurrentHashMap<>();
 
     private void initTable() {
         ConnectionSource connectionSource = DataSourceManager.INSTANCE.databaseConnection();
@@ -105,9 +108,11 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
                 return null;
             }
             try {
-                return toKeySet(dao.query(dao.queryBuilder().where(
+                Set<String> loaded = toKeySet(dao.query(dao.queryBuilder().where(
                     where -> where.equals("player_uuid", playerUuid)
                 )));
+                lastSavedRecipes.put(playerUuid, Set.copyOf(loaded));
+                return loaded;
             } catch (SQLException e) {
                 CrypticLib.error("Failed to get discovered recipes for " + playerUuid, e);
                 return null;
@@ -126,15 +131,22 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
             CrypticLib.verbose("Skip saving discovered recipes for " + playerUuid + ": server recipe keys not ready");
             return;
         }
-        ConnectionSource connectionSource = DataSourceManager.INSTANCE.databaseConnection();
         //没完成恢复的玩家只允许新增: 本地快照里还没有数据库中的记录, 删除会直接清空进度
         boolean allowDelete = restoredPlayers.contains(playerUuid);
+        Set<String> lastSaved = lastSavedRecipes.get(playerUuid);
+        if (lastSaved != null) {
+            if (allowDelete ? lastSaved.equals(recipeKeys) : lastSaved.containsAll(recipeKeys)) {
+                return;
+            }
+        }
+        ConnectionSource connectionSource = DataSourceManager.INSTANCE.databaseConnection();
         synchronized (DataSourceManager.INSTANCE) {
             if (connectionSource == null || dao == null) {
                 return;
             }
             try {
                 //读现状、算差集、批量增删在同一个事务里: 中途失败不会留下"删了旧的、只插了一半"的库
+                AtomicReference<Set<String>> persisted = new AtomicReference<>();
                 TransactionManager.withTransaction(connectionSource, connection -> {
                     Set<String> currentKeys = toKeySet(dao.query(connection, dao.queryBuilder().where(
                         where -> where.equals("player_uuid", playerUuid)
@@ -157,7 +169,16 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
                     if (!toAdd.isEmpty()) {
                         CrypticLib.verbose("Saved " + toAdd.size() + " discovered recipes for player: " + playerUuid);
                     }
+                    if (allowDelete) {
+                        persisted.set(Set.copyOf(recipeKeys));
+                    } else {
+                        currentKeys.addAll(toAdd);
+                        persisted.set(Set.copyOf(currentKeys));
+                    }
                 });
+                if (persisted.get() != null) {
+                    lastSavedRecipes.put(playerUuid, persisted.get());
+                }
             } catch (SQLException e) {
                 CrypticLib.error("Failed to save discovered recipes for " + playerUuid, e);
             }
@@ -193,12 +214,20 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
     public void onLifecycle(CrypticLibPlugin crypticLibPlugin, LifecyclePhase lifecyclePhase) {
         switch (lifecyclePhase) {
             case RELOAD -> {
+                lastSavedRecipes.clear();
                 if (PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
                     initTable();
                     startPeriodicSaveTask();
+                } else if (periodSaveTask != null) {
+                    periodSaveTask.cancel();
+                    periodSaveTask = null;
                 }
             }
             case DISABLE -> {
+                if (periodSaveTask != null) {
+                    periodSaveTask.cancel();
+                    periodSaveTask = null;
+                }
                 if (PluginConfigs.RECIPE_SAVE_DISCOVERED_RECIPES_ENABLE.value()) {
                     try {
                         saveAllOnlinePlayersData();
@@ -207,6 +236,7 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
                     }
                 }
                 restoredPlayers.clear();
+                lastSavedRecipes.clear();
             }
         }
     }
@@ -242,6 +272,7 @@ public enum DiscoveredRecipeDao implements LifecycleTask {
      */
     public void clearRestored(UUID playerUuid) {
         restoredPlayers.remove(playerUuid);
+        lastSavedRecipes.remove(playerUuid);
     }
 
     /**

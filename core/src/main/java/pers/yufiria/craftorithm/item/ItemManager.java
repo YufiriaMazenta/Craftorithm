@@ -18,6 +18,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 import pers.yufiria.craftorithm.Craftorithm;
@@ -40,13 +41,28 @@ public enum ItemManager implements LifecycleTask {
     INSTANCE;
 
 
+    private static final ItemProvider[] EMPTY_PROVIDERS = new ItemProvider[0];
+    private static final IngredientRestrictionRule[] EMPTY_RULES = new IngredientRestrictionRule[0];
+
     private volatile Map<String, ItemProvider> itemProviderMap = Map.of();
+    private volatile ItemProvider[] itemProviderArray = new ItemProvider[0];
     private BukkitConfigWrapper itemPacksConfig;
     private final Map<String, ItemPack> itemPacks = new ConcurrentHashMap<>();
     //重载在异步线程进行,而该列表会被主线程的合成事件读取,因此使用不可变快照整体替换
     private volatile List<IngredientRestrictionRule> ingredientRestrictionRules = List.of();
+    private volatile IngredientRestrictionRule[] ingredientRestrictionRuleArray = new IngredientRestrictionRule[0];
     //以下视图缓存针对的底层集合均为final字段且只做clear/重填与单条增删, 引用从不替换, 视图恒有效, 无需失效
     private final Lazy<Set<String>> lazyItemPackIdsView = Lazy.of(() -> Collections.unmodifiableSet(itemPacks.keySet()));
+
+    private void publishProviders(Map<String, ItemProvider> next) {
+        if (next.isEmpty()) {
+            itemProviderMap = Map.of();
+            itemProviderArray = EMPTY_PROVIDERS;
+        } else {
+            itemProviderMap = Collections.unmodifiableMap(next);
+            itemProviderArray = next.values().toArray(EMPTY_PROVIDERS);
+        }
+    }
 
     /**
      * 注册一个物品提供源
@@ -60,7 +76,7 @@ public enum ItemManager implements LifecycleTask {
         );
         Map<String, ItemProvider> next = new LinkedHashMap<>(itemProviderMap);
         next.put(itemProvider.namespace(), itemProvider);
-        itemProviderMap = Collections.unmodifiableMap(next);
+        publishProviders(next);
     }
 
     /**
@@ -72,7 +88,10 @@ public enum ItemManager implements LifecycleTask {
     public synchronized ItemProvider removeItemProvider(String providerNamespace) {
         Map<String, ItemProvider> next = new LinkedHashMap<>(itemProviderMap);
         ItemProvider removed = next.remove(providerNamespace);
-        itemProviderMap = Collections.unmodifiableMap(next);
+        if (removed != null) {
+            removed.clearCache();
+        }
+        publishProviders(next);
         return removed;
     }
 
@@ -81,18 +100,25 @@ public enum ItemManager implements LifecycleTask {
      */
     @ApiStatus.Internal
     public synchronized void resetItemProviders() {
+        for (ItemProvider provider : itemProviderArray) {
+            provider.clearCache();
+        }
         itemProviderMap = Map.of();
+        itemProviderArray = EMPTY_PROVIDERS;
     }
 
     @ApiStatus.Internal
     public synchronized void replaceItemProviders(List<ItemProvider> providers) {
-        Map<String, ItemProvider> next = new LinkedHashMap<>();
+        for (ItemProvider oldProvider : itemProviderArray) {
+            oldProvider.clearCache();
+        }
+        Map<String, ItemProvider> next = new LinkedHashMap<>(providers.size() * 2);
         for (ItemProvider provider : providers) {
             Preconditions.checkArgument(!provider.namespace().equalsIgnoreCase(NamespacedKey.MINECRAFT),
                 "Item provider cannot use namespace minecraft");
             next.put(provider.namespace(), provider);
         }
-        itemProviderMap = Collections.unmodifiableMap(next);
+        publishProviders(next);
     }
 
     /**
@@ -103,12 +129,29 @@ public enum ItemManager implements LifecycleTask {
     }
 
     /**
+     * 已注册的物品提供源快照数组（按挂钩优先级顺序），热路径零分配遍历用，调用方不得修改数组元素
+     */
+    public ItemProvider[] itemProviderArray() {
+        return itemProviderArray;
+    }
+
+    /**
+     * 按命名空间直接获取已注册的物品提供源，不存在返回 null
+     */
+    public @Nullable ItemProvider itemProvider(@NotNull String namespace) {
+        return itemProviderMap.get(namespace);
+    }
+
+    /**
      * 根据名字获取一个物品
      *
      * @return 获取到的物品，不存在返回 Optional.empty()
      */
     public Optional<ItemStack> matchItem(NamespacedItemId itemId) {
-        return matchItem(new NamespacedItemIdStack(itemId));
+        if (itemId == null) {
+            return Optional.empty();
+        }
+        return matchItem(itemId, 1, null);
     }
 
     /**
@@ -130,31 +173,42 @@ public enum ItemManager implements LifecycleTask {
             //fromString 是 @Nullable: 配置漏写或写错时直接返回空, 由上层给出可读的错误提示
             return Optional.empty();
         }
-        ItemStack item;
-        NamespacedItemId itemId = stackedItemId.itemId();
-        int amount = stackedItemId.amount();
+        return matchItem(stackedItemId.itemId(), stackedItemId.rawAmount(), player);
+    }
+
+    private Optional<ItemStack> matchItem(NamespacedItemId itemId, int amount, @Nullable OfflinePlayer player) {
         ItemProvider provider = itemProviderMap.get(itemId.namespace());
         if (provider == null) {
             return matchVanillaItem(itemId, amount);
         }
+        ItemStack item = matchFromProvider(provider, itemId.itemId(), amount, player);
+        return item != null ? Optional.of(item) : Optional.empty();
+    }
 
+    private @Nullable ItemStack matchFromProvider(
+        ItemProvider provider,
+        String rawItemId,
+        int amount,
+        @Nullable OfflinePlayer player
+    ) {
+        ItemStack item;
         try {
-            if (player != null)
-                item = provider.matchItem(itemId.itemId(), player);
-            else
-                item = provider.matchItem(itemId.itemId());
+            item = player != null
+                ? provider.matchItem(rawItemId, player)
+                : provider.matchItem(rawItemId);
         } catch (Throwable t) {
             provider.logError(t);
-            return Optional.empty();
+            return null;
         }
-        if (item == null)
-            return Optional.empty();
+        if (item == null) {
+            return null;
+        }
         if (item.getAmount() != amount) {
             //克隆后再改数量, 避免污染提供源可能返回的缓存物品实例
             item = item.clone();
             item.setAmount(amount);
         }
-        return Optional.of(item);
+        return item;
     }
 
     /**
@@ -165,18 +219,48 @@ public enum ItemManager implements LifecycleTask {
      * @param player 解析物品时用于替换玩家变量的玩家, 可为null
      */
     public void refreshItem(ItemStack result, @Nullable OfflinePlayer player) {
-        matchItemId(result, true)
-            .flatMap(itemIdStack -> {
-                if (itemIdStack.itemId().isVanillaItem()) {
-                    return Optional.empty();
-                }
-                return matchItem(itemIdStack, player);
-            })
-            .ifPresent(refreshItem -> {
-                if (!result.isSimilar(refreshItem)) {
-                    result.setItemMeta(refreshItem.getItemMeta());
-                }
-            });
+        if (ItemHelper.isAir(result) || !result.hasItemMeta()) {
+            return;
+        }
+        NamespacedItemId itemId = matchItemIdFromProvidersRaw(result);
+        if (itemId == null || itemId.isVanillaItem()) {
+            return;
+        }
+        ItemProvider provider = itemProviderMap.get(itemId.namespace());
+        if (provider == null) {
+            return;
+        }
+        ItemStack refreshItem = matchFromProvider(provider, itemId.itemId(), 1, player);
+        if (refreshItem != null && !result.isSimilar(refreshItem)) {
+            result.setItemMeta(refreshItem.getItemMeta());
+        }
+    }
+
+    /**
+     * 热路径无包装获取物品 ID（不回退原版），空气或带数据但无提供源认领时返回 null
+     */
+    public @Nullable NamespacedItemId matchItemIdRaw(@Nullable ItemStack item) {
+        if (ItemHelper.isAir(item)) {
+            return null;
+        }
+        if (!item.hasItemMeta()) {
+            return NamespacedItemId.fromMaterial(item.getType());
+        }
+        return matchItemIdFromProvidersRaw(item);
+    }
+
+    /**
+     * 热路径无包装获取物品 ID（无提供源认领时回退为原版 ID），空气返回 null
+     */
+    public @Nullable NamespacedItemId matchItemIdOrVanillaRaw(@Nullable ItemStack item) {
+        if (ItemHelper.isAir(item)) {
+            return null;
+        }
+        if (!item.hasItemMeta()) {
+            return NamespacedItemId.fromMaterial(item.getType());
+        }
+        NamespacedItemId itemId = matchItemIdFromProvidersRaw(item);
+        return itemId != null ? itemId : NamespacedItemId.fromMaterial(item.getType());
     }
 
     /**
@@ -187,16 +271,11 @@ public enum ItemManager implements LifecycleTask {
      * @return 传入的物品id，未找到返回 Optional.empty()
      */
     public Optional<NamespacedItemIdStack> matchItemId(ItemStack item, boolean ignoreAmount) {
-        if (ItemHelper.isAir(item)) {
+        NamespacedItemId itemId = matchItemIdRaw(item);
+        if (itemId == null) {
             return Optional.empty();
         }
-
-        if (!item.hasItemMeta()) {
-            //如果他没有数据值,那么他就是一个完全的原版物品, 直接返回原版物品id
-            return Optional.of(stackOf(NamespacedItemId.fromMaterial(item.getType()), item, ignoreAmount));
-        }
-
-        return matchItemIdFromProviders(item).map(itemId -> stackOf(itemId, item, ignoreAmount));
+        return Optional.of(stackOf(itemId, item, ignoreAmount));
     }
 
     /**
@@ -208,36 +287,32 @@ public enum ItemManager implements LifecycleTask {
      * @return 传入的物品id
      */
     public Optional<NamespacedItemIdStack> matchItemIdOrVanilla(ItemStack item, boolean ignoreAmount) {
-        if (ItemHelper.isAir(item)) {
+        NamespacedItemId itemId = matchItemIdOrVanillaRaw(item);
+        if (itemId == null) {
             return Optional.empty();
         }
-
-        if (!item.hasItemMeta()) {
-            return Optional.of(stackOf(NamespacedItemId.fromMaterial(item.getType()), item, ignoreAmount));
-        }
-
-        return matchItemIdFromProviders(item)
-            .map(itemId -> stackOf(itemId, item, ignoreAmount))
-            .or(() -> Optional.of(stackOf(NamespacedItemId.fromMaterial(item.getType()), item, ignoreAmount)));
+        return Optional.of(stackOf(itemId, item, ignoreAmount));
     }
 
     /**
      * 遍历所有物品提供源尝试匹配物品id
      */
-    private Optional<NamespacedItemId> matchItemIdFromProviders(ItemStack item) {
-        for (Map.Entry<String, ItemProvider> itemProviderEntry : itemProviderMap.entrySet()) {
+    private @Nullable NamespacedItemId matchItemIdFromProvidersRaw(ItemStack item) {
+        ItemProvider[] providers = itemProviderArray;
+        for (int i = 0; i < providers.length; i++) {
+            ItemProvider provider = providers[i];
             NamespacedItemId namespacedItemId;
             try {
-                namespacedItemId = itemProviderEntry.getValue().matchItemId(item);
+                namespacedItemId = provider.matchItemId(item);
             } catch (Throwable t) {
-                itemProviderEntry.getValue().logError(t);
+                provider.logError(t);
                 continue;
             }
             if (namespacedItemId != null) {
-                return Optional.of(namespacedItemId);
+                return namespacedItemId;
             }
         }
-        return Optional.empty();
+        return null;
     }
 
     /**
@@ -261,17 +336,15 @@ public enum ItemManager implements LifecycleTask {
         if (ItemHelper.isAir(item)) {
             return null;
         }
-        NamespacedItemIdStack itemId;
         if (item.hasItemMeta()) {
-            itemId = matchItemId(item, ignoreAmount).orElse(null);
-            if (itemId == null) {
-                //未能被任何物品源识别时, 保存到内置物品源
-                itemId = CraftorithmItemProvider.INSTANCE.saveItem(item, ignoreAmount);
+            NamespacedItemId itemId = matchItemIdFromProvidersRaw(item);
+            if (itemId != null) {
+                return stackOf(itemId, item, ignoreAmount);
             }
-        } else {
-            itemId = stackOf(NamespacedItemId.fromMaterial(item.getType()), item, ignoreAmount);
+            //未能被任何物品源识别时, 保存到内置物品源
+            return CraftorithmItemProvider.INSTANCE.saveItem(item, ignoreAmount);
         }
-        return itemId;
+        return stackOf(NamespacedItemId.fromMaterial(item.getType()), item, ignoreAmount);
     }
 
     /**
@@ -282,10 +355,12 @@ public enum ItemManager implements LifecycleTask {
      * @return 物品，不存在返回 Optional.empty()
      */
     public Optional<ItemStack> matchVanillaItem(NamespacedItemId itemId, int amount) {
-        String itemIdString = itemId.toString();
-        Material material = MaterialHelper.matchMaterial(itemIdString);
+        Material material = itemId.vanillaMaterial();
         if (material == null) {
-            return Optional.empty();
+            material = MaterialHelper.matchMaterial(itemId.toString());
+            if (material == null) {
+                return Optional.empty();
+            }
         }
         return Optional.of(new ItemStack(material, amount));
     }
@@ -301,8 +376,10 @@ public enum ItemManager implements LifecycleTask {
                 reloadIngredientRestrictionRules();
             }
             case DISABLE -> {
-                itemProviderMap = Map.of();
+                resetItemProviders();
                 itemPacks.clear();
+                ingredientRestrictionRules = List.of();
+                ingredientRestrictionRuleArray = EMPTY_RULES;
             }
         }
     }
@@ -348,6 +425,61 @@ public enum ItemManager implements LifecycleTask {
         }
         //全部构建完成后再整体替换,避免合成事件读到已清空或只填了一部分的规则列表
         ingredientRestrictionRules = List.copyOf(rules);
+        ingredientRestrictionRuleArray = rules.isEmpty() ? EMPTY_RULES : rules.toArray(EMPTY_RULES);
+    }
+
+    private static boolean isItemAllowed(
+        @Nullable ItemStack item,
+        IngredientRestrictionRule[] rules,
+        NamespacedKey recipeKey
+    ) {
+        if (ItemHelper.isAir(item)) {
+            return true;
+        }
+        for (int i = 0; i < rules.length; i++) {
+            if (rules[i].isBlocked(item, recipeKey)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 检查单个物品是否允许参与指定配方（零数组分配重载）
+     */
+    public boolean canCraft(@Nullable ItemStack item, NamespacedKey recipeKey) {
+        IngredientRestrictionRule[] rules = ingredientRestrictionRuleArray;
+        return rules.length == 0 || isItemAllowed(item, rules, recipeKey);
+    }
+
+    /**
+     * 检查两个物品是否允许参与指定配方（零数组分配重载）
+     */
+    public boolean canCraft(@Nullable ItemStack item1, @Nullable ItemStack item2, NamespacedKey recipeKey) {
+        IngredientRestrictionRule[] rules = ingredientRestrictionRuleArray;
+        if (rules.length == 0) {
+            return true;
+        }
+        return isItemAllowed(item1, rules, recipeKey)
+            && isItemAllowed(item2, rules, recipeKey);
+    }
+
+    /**
+     * 检查三个物品是否允许参与指定配方（零数组分配重载）
+     */
+    public boolean canCraft(
+        @Nullable ItemStack item1,
+        @Nullable ItemStack item2,
+        @Nullable ItemStack item3,
+        NamespacedKey recipeKey
+    ) {
+        IngredientRestrictionRule[] rules = ingredientRestrictionRuleArray;
+        if (rules.length == 0) {
+            return true;
+        }
+        return isItemAllowed(item1, rules, recipeKey)
+            && isItemAllowed(item2, rules, recipeKey)
+            && isItemAllowed(item3, rules, recipeKey);
     }
 
     /**
@@ -359,15 +491,12 @@ public enum ItemManager implements LifecycleTask {
      */
     public boolean canCraft(ItemStack[] items, NamespacedKey recipeKey) {
         //取一次快照,保证同一次判定内使用的是同一份规则
-        List<IngredientRestrictionRule> rules = ingredientRestrictionRules;
-        if (rules.isEmpty())
+        IngredientRestrictionRule[] rules = ingredientRestrictionRuleArray;
+        if (rules.length == 0)
             return true;
-        for (ItemStack item : items) {
-            if (ItemHelper.isAir(item))
-                continue;
-            for (IngredientRestrictionRule rule : rules) {
-                if (rule.isBlocked(item, recipeKey))
-                    return false;
+        for (int i = 0; i < items.length; i++) {
+            if (!isItemAllowed(items[i], rules, recipeKey)) {
+                return false;
             }
         }
         return true;
@@ -376,21 +505,18 @@ public enum ItemManager implements LifecycleTask {
     /**
      * 检查物品是否允许参与指定配方
      *
-     * @param items     物品数组
+     * @param items     物品列表
      * @param recipeKey 配方的NamespacedKey
      * @return 允许合成返回true，被规则阻止返回false
      */
     public boolean canCraft(List<ItemStack> items, NamespacedKey recipeKey) {
         //取一次快照,保证同一次判定内使用的是同一份规则
-        List<IngredientRestrictionRule> rules = ingredientRestrictionRules;
-        if (rules.isEmpty())
+        IngredientRestrictionRule[] rules = ingredientRestrictionRuleArray;
+        if (rules.length == 0)
             return true;
-        for (ItemStack item : items) {
-            if (ItemHelper.isAir(item))
-                continue;
-            for (IngredientRestrictionRule rule : rules) {
-                if (rule.isBlocked(item, recipeKey))
-                    return false;
+        for (int i = 0, size = items.size(); i < size; i++) {
+            if (!isItemAllowed(items.get(i), rules, recipeKey)) {
+                return false;
             }
         }
         return true;

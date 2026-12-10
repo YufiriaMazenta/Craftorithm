@@ -7,40 +7,25 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
+public final class AzureFlowItemProvider extends AbstractItemProvider {
 
-public enum AzureFlowItemProvider implements ItemProvider {
+    public static final AzureFlowItemProvider INSTANCE = new AzureFlowItemProvider();
 
-    INSTANCE;
-
-    @Override
-    public @NotNull String namespace() {
-        return "azureflow";
+    private AzureFlowItemProvider() {
+        super("azureflow");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
         AzureFlowItem azureFlowItem = AzureFlowAPI.toItem(itemStack);
-        if (azureFlowItem == null) {
-            return null;
-        }
-        String itemId = azureFlowItem.getUuid();
-        return NamespacedItemId.of(
-            namespace(),
-            itemId
-        );
+        return azureFlowItem != null ? azureFlowItem.getUuid() : null;
     }
 
     @Override
     public @Nullable ItemStack matchItem(String itemId) {
-        AzureFlowItemFactory factory = AzureFlowAPI.getFactory(itemId);
-        if (factory == null) {
-            return null;
-        }
-        AzureFlowItem azureFlowItem = factory.build();
-        return azureFlowItem.staticItemStack();
+        return matchItem(itemId, null);
     }
 
     @Override

@@ -2,48 +2,35 @@ package pers.yufiria.craftorithm.hook.item;
 
 import io.lumine.mythic.bukkit.BukkitAdapter;
 import io.lumine.mythic.bukkit.MythicBukkit;
-import io.lumine.mythic.core.items.ItemExecutor;
 import io.lumine.mythic.core.items.MythicItem;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
 import java.util.Optional;
 
-public enum MythicMobsItemProvider implements ItemProvider {
+public final class MythicMobsItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final MythicMobsItemProvider INSTANCE = new MythicMobsItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "mythic_mobs";
+    private MythicMobsItemProvider() {
+        super("mythic_mobs");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
-        ItemExecutor itemExecutor = MythicBukkit.inst().getItemManager();
-        if (!itemExecutor.isMythicItem(itemStack))
-            return null;
-        String mmItemName = itemExecutor.getMythicTypeFromItem(itemStack);
-        return NamespacedItemId.of(
-            namespace(),
-            mmItemName
-        );
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
+        return MythicBukkit.inst().getItemManager().getMythicTypeFromItem(itemStack);
     }
 
     @Override
     public @Nullable ItemStack matchItem(String itemId) {
-        ItemExecutor executor = MythicBukkit.inst().getItemManager();
-        Optional<MythicItem> itemOptional = executor.getItem(itemId);
-        if (!itemOptional.isPresent()) {
+        Optional<MythicItem> itemOptional = MythicBukkit.inst().getItemManager().getItem(itemId);
+        if (itemOptional.isEmpty()) {
             return null;
         }
         MythicItem mythicItem = itemOptional.get();
-        int amount = mythicItem.getAmount();
-        return BukkitAdapter.adapt(itemOptional.get().generateItemStack(amount));
+        return BukkitAdapter.adapt(mythicItem.generateItemStack(mythicItem.getAmount()));
     }
-
 
 }

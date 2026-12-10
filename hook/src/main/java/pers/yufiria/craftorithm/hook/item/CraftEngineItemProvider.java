@@ -8,40 +8,25 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum CraftEngineItemProvider implements ItemProvider {
+public final class CraftEngineItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final CraftEngineItemProvider INSTANCE = new CraftEngineItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "craft_engine";
+    private CraftEngineItemProvider() {
+        super("craft_engine");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
-        if (!CraftEngineItems.isCustomItem(itemStack)) {
-            return null;
-        }
-        @Nullable Key craftEngineItemId = CraftEngineItems.getCustomItemId(itemStack);
-        if (craftEngineItemId == null) {
-            return null;
-        }
-        return NamespacedItemId.of(
-            namespace(),
-            craftEngineItemId.asString()
-        );
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
+        Key craftEngineItemId = CraftEngineItems.getCustomItemId(itemStack);
+        return craftEngineItemId != null ? craftEngineItemId.asString() : null;
     }
 
     @Override
     public @Nullable ItemStack matchItem(String itemId) {
-        BukkitItemDefinition craftEngineItem = CraftEngineItems.byId(itemId);
-        if (craftEngineItem == null) {
-            return null;
-        }
-        return craftEngineItem.buildBukkitItem();
+        return matchItem(itemId, null);
     }
 
     @Override
@@ -52,9 +37,8 @@ public enum CraftEngineItemProvider implements ItemProvider {
         }
         if (player instanceof Player bukkitPlayer) {
             return craftEngineItem.buildBukkitItem(bukkitPlayer);
-        } else {
-            return craftEngineItem.buildBukkitItem();
         }
+        return craftEngineItem.buildBukkitItem();
     }
 
 }

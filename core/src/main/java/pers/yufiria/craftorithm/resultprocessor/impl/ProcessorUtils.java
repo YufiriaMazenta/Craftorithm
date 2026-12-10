@@ -1,13 +1,10 @@
 package pers.yufiria.craftorithm.resultprocessor.impl;
 
 import crypticlib.CrypticLib;
-import crypticlib.util.TriConsumer;
+import crypticlib.chat.BukkitTextProcessor;
 import org.bukkit.*;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.resultprocessor.ItemWrapper;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessor;
 
 import java.util.Locale;
 import java.util.Set;
@@ -46,47 +43,13 @@ final class ProcessorUtils {
     }
 
     /**
-     * 创建普通 processor，不要求 sourceItem 存在
+     * 解析文本占位符与颜色代码，文本不含 '%' 时跳过占位符解析。
      */
-    static ResultProcessor processor(String name, TriConsumer<ItemWrapper, ItemWrapper, Player> action) {
-        return new ResultProcessor() {
-            @Override
-            public String processorName() {
-                return name;
-            }
-
-            @Override
-            public void processItem(@Nullable ItemWrapper sourceItem, @NotNull ItemWrapper resultItem, @Nullable Player player) {
-                action.accept(sourceItem, resultItem, player);
-            }
-        };
-    }
-
-    /**
-     * 创建需要 sourceItem 不为 null 的 processor。
-     * 当 sourceItem 为 null 时（如工作台配方），直接跳过，不抛异常。
-     */
-    static ResultProcessor processorRequireSource(String name, TriConsumer<ItemWrapper, ItemWrapper, Player> action) {
-        return new ResultProcessor() {
-            @Override
-            public String processorName() {
-                return name;
-            }
-
-            @Override
-            public void processItem(@Nullable ItemWrapper sourceItem, @NotNull ItemWrapper resultItem, @Nullable Player player) {
-                if (sourceItem == null) return;
-                action.accept(sourceItem, resultItem, player);
-            }
-        };
-    }
-
-    /**
-     * 配置有误时使用的空处理器，保证配方本身仍能正常加载
-     */
-    static ResultProcessor noop(String name) {
-        return processor(name, (sourceItem, resultItem, player) -> {
-        });
+    static String parseText(String text, @Nullable Player player) {
+        String parsed = (player != null && text.indexOf('%') >= 0)
+            ? BukkitTextProcessor.placeholder(player, text)
+            : text;
+        return BukkitTextProcessor.color(parsed);
     }
 
     /**

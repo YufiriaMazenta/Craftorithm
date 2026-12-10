@@ -3,7 +3,6 @@ package pers.yufiria.craftorithm.resultprocessor.impl;
 import crypticlib.CrypticLib;
 import crypticlib.CrypticLibPlugin;
 import crypticlib.MinecraftVersion;
-import crypticlib.chat.BukkitTextProcessor;
 import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
@@ -60,7 +59,7 @@ public enum BaseComponentProcessors implements ComponentProcessorFactory, Lifecy
                 .behavior(Behaviors.ADD, ScalarBehaviors.addRequired(
                     setter,
                     data -> ValueProviders.text(data, "value", "", "display_name/value"),
-                    (text, player) -> text.isEmpty() ? null : parseText(text, player)))
+                    (text, player) -> text.isEmpty() ? null : ProcessorUtils.parseText(text, player)))
                 .behavior(Behaviors.REMOVE, ScalarBehaviors.remove(setter));
         }
     },
@@ -241,11 +240,6 @@ public enum BaseComponentProcessors implements ComponentProcessorFactory, Lifecy
     @Override
     public String componentName() {
         return componentName;
-    }
-
-    private static String parseText(String text, @Nullable Player player) {
-        String parsed = player != null ? BukkitTextProcessor.placeholder(player, text) : text;
-        return BukkitTextProcessor.color(parsed);
     }
 
     /**

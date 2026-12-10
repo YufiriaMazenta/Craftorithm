@@ -5,37 +5,28 @@ import io.th0rgal.oraxen.items.ItemUpdater;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum OraxenItemProvider implements ItemProvider {
+public final class OraxenItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final OraxenItemProvider INSTANCE = new OraxenItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "oraxen";
+    private OraxenItemProvider() {
+        super("oraxen");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
-        if (!OraxenItems.exists(itemStack))
-            return null;
-        String itemName = OraxenItems.getIdByItem(itemStack);
-        return NamespacedItemId.of(
-            namespace(),
-            itemName
-        );
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
+        return OraxenItems.getIdByItem(itemStack);
     }
 
     @Override
     public @Nullable ItemStack matchItem(String itemId) {
-        if (!OraxenItems.exists(itemId)) {
+        var builder = OraxenItems.getItemById(itemId);
+        if (builder == null) {
             return null;
         }
-        ItemStack built = OraxenItems.getItemById(itemId).build();
-        return ItemUpdater.updateItem(built);
+        return ItemUpdater.updateItem(builder.build());
     }
-
 
 }

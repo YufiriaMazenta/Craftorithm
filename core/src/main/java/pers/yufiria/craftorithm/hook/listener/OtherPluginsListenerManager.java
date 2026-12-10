@@ -24,9 +24,11 @@ import pers.yufiria.craftorithm.util.EventUtils;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @SuppressWarnings("removal")
@@ -46,7 +48,35 @@ public enum OtherPluginsListenerManager implements LifecycleTask {
     //用于记录一个Listener类在重新注册时可以注册几个,主要是用于一些情况下其他插件会主动重新注册自己的监听器
     private final Map<String, Integer> allowReregisterListenerNumMap = new ConcurrentHashMap<>();
 
+    private record SkipMatcher(Set<String> exactClasses, List<String> prefixes) {
+        static SkipMatcher compile(List<String> entries) {
+            Set<String> exact = new HashSet<>();
+            List<String> prefixes = new ArrayList<>();
+            for (String entry : entries) {
+                if (entry.endsWith("*")) {
+                    prefixes.add(entry.substring(0, entry.length() - 1));
+                } else {
+                    exact.add(entry);
+                }
+            }
+            return new SkipMatcher(exact, prefixes);
+        }
+
+        boolean matches(String listenerClassName) {
+            if (exactClasses.contains(listenerClassName)) {
+                return true;
+            }
+            for (int i = 0, size = prefixes.size(); i < size; i++) {
+                if (listenerClassName.startsWith(prefixes.get(i))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private void convertOtherPluginsListeners() {
+        SkipMatcher skipMatcher = SkipMatcher.compile(PluginConfigs.NOT_CONVERT_LISTENER_CLASSES.value());
         for (HandlerList handlerList : getCraftEventHandlerLists()) {
             for (RegisteredListener originRegisteredListener : handlerList.getRegisteredListeners()) {
                 if (originRegisteredListener.getPlugin().equals(Craftorithm.instance())) continue;
@@ -55,7 +85,7 @@ public enum OtherPluginsListenerManager implements LifecycleTask {
 
                 Listener listener = originRegisteredListener.getListener();
                 String listenerClassName = listener.getClass().getName();
-                if (isNotConvertListener(listenerClassName)) {
+                if (skipMatcher.matches(listenerClassName)) {
                     //如果该监听器被配置为不转化,则直接跳过
                     continue;
                 }
@@ -109,23 +139,6 @@ public enum OtherPluginsListenerManager implements LifecycleTask {
             }
         }
         allowReregisterListenerNumMap.putAll(listenerConvertedCountMap);
-    }
-
-    /**
-     * 判断监听器类是否被配置为不转化
-     * 以 * 结尾的条目按前缀匹配, 其余条目按完整类名精确匹配
-     */
-    private static boolean isNotConvertListener(String listenerClassName) {
-        for (String entry : PluginConfigs.NOT_CONVERT_LISTENER_CLASSES.value()) {
-            if (entry.endsWith("*")) {
-                if (listenerClassName.startsWith(entry.substring(0, entry.length() - 1))) {
-                    return true;
-                }
-            } else if (listenerClassName.equals(entry)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void resetRegisteredListeners() {

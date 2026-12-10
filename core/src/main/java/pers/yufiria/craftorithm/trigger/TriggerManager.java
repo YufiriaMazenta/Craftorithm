@@ -2,6 +2,7 @@ package pers.yufiria.craftorithm.trigger;
 
 import crypticlib.CrypticLib;
 import crypticlib.CrypticLibPlugin;
+import crypticlib.Invoker;
 import crypticlib.lifecycle.LifecyclePhase;
 import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
@@ -32,6 +33,8 @@ public enum TriggerManager implements LifecycleTask {
 
     INSTANCE;
 
+    private static final Trigger[] EMPTY_TRIGGERS = new Trigger[0];
+
     public final File TRIGGER_FOLDER = new File(
         Craftorithm.instance().getDataFolder(), "triggers"
     );
@@ -49,11 +52,12 @@ public enum TriggerManager implements LifecycleTask {
      */
     private record TriggerSnapshot(
         Map<String, List<Trigger>> triggersByType,
+        Map<String, Trigger[]> wildcardTriggersByType,
+        Map<String, Map<NamespacedKey, Trigger[]>> triggersByTypeAndRecipe,
         Map<String, Trigger> triggerById,
-        Set<NamespacedKey> hasTriggerRecipeKeys,
         Set<String> matchAllTypeKeys
     ) {
-        static final TriggerSnapshot EMPTY = new TriggerSnapshot(Map.of(), Map.of(), Set.of(), Set.of());
+        static final TriggerSnapshot EMPTY = new TriggerSnapshot(Map.of(), Map.of(), Map.of(), Map.of(), Set.of());
     }
 
     private volatile TriggerSnapshot snapshot = TriggerSnapshot.EMPTY;
@@ -78,7 +82,9 @@ public enum TriggerManager implements LifecycleTask {
             .flatMap(List::stream)
             .filter(trigger -> !trigger.typeKey().equals(typeKey))
             .toList();
-        snapshot = buildSnapshot(remaining);
+        TriggerSnapshot next = buildSnapshot(remaining);
+        snapshot = next;
+        EventTriggerTypes.INSTANCE.syncListeners(next.triggersByType().keySet());
     }
 
     /**
@@ -106,7 +112,9 @@ public enum TriggerManager implements LifecycleTask {
         cooldownManager.clear();
 
         List<Trigger> parsedTriggers = TriggerLoader.loadAll(TRIGGER_FOLDER);
-        snapshot = buildSnapshot(parsedTriggers);
+        TriggerSnapshot next = buildSnapshot(parsedTriggers);
+        snapshot = next;
+        EventTriggerTypes.INSTANCE.syncListeners(next.triggersByType().keySet());
 
         long elapsed = System.currentTimeMillis() - startTime;
         CrypticLib.info("Loaded " + parsedTriggers.size() + " trigger(s) in " + elapsed + "ms");
@@ -119,38 +127,68 @@ public enum TriggerManager implements LifecycleTask {
     private TriggerSnapshot buildSnapshot(List<Trigger> parsedTriggers) {
         Map<String, List<Trigger>> newTriggers = new HashMap<>();
         Map<String, Trigger> newTriggerById = new HashMap<>();
-        Set<NamespacedKey> newHasTriggerRecipeKeys = new HashSet<>();
         Set<String> newMatchAllTypeKeys = new HashSet<>();
 
         for (Trigger trigger : parsedTriggers) {
             if (!trigger.isEnabled()) continue;
 
-            List<NamespacedKey> triggerMatchRecipes = trigger.recipes();
-            if (triggerMatchRecipes.isEmpty()) {
+            if (trigger.recipes().isEmpty()) {
                 //如果该触发器是合成类型，且没有设置配方，那么标记该触发器类型会匹配所有配方
                 TriggerType triggerType = getTriggerType(trigger.typeKey());
                 if (triggerType instanceof CraftTriggerTypes) {
                     newMatchAllTypeKeys.add(trigger.typeKey());
                 }
-            } else {
-                newHasTriggerRecipeKeys.addAll(triggerMatchRecipes);
             }
 
             newTriggers.computeIfAbsent(trigger.typeKey(), k -> new ArrayList<>()).add(trigger);
             newTriggerById.put(trigger.id(), trigger);
         }
 
-        //按 priority 排序并固化为不可变列表,发布后不会再被修改
-        Map<String, List<Trigger>> sortedTriggers = new HashMap<>();
+        //按 priority 排序并构建按 (typeKey, recipeKey) 的 O(1) 预合并索引
+        Map<String, List<Trigger>> sortedTriggers = new HashMap<>(newTriggers.size() * 2);
+        Map<String, Trigger[]> wildcardByType = new HashMap<>(newTriggers.size() * 2);
+        Map<String, Map<NamespacedKey, Trigger[]>> byTypeAndRecipe = new HashMap<>(newTriggers.size() * 2);
+
+        Comparator<Trigger> priorityOrder = Comparator.comparingInt(Trigger::priority);
         newTriggers.forEach((typeKey, list) -> {
-            list.sort(Comparator.comparingInt(Trigger::priority));
+            list.sort(priorityOrder);
             sortedTriggers.put(typeKey, List.copyOf(list));
+
+            List<Trigger> wildcards = new ArrayList<>();
+            Map<NamespacedKey, List<Trigger>> perRecipe = new HashMap<>();
+            for (Trigger trigger : list) {
+                if (trigger.recipes().isEmpty()) {
+                    wildcards.add(trigger);
+                } else {
+                    for (NamespacedKey recipeKey : trigger.recipeSet()) {
+                        perRecipe.computeIfAbsent(recipeKey, k -> new ArrayList<>()).add(trigger);
+                    }
+                }
+            }
+            if (!wildcards.isEmpty()) {
+                wildcardByType.put(typeKey, wildcards.toArray(EMPTY_TRIGGERS));
+            }
+            if (!perRecipe.isEmpty()) {
+                Map<NamespacedKey, Trigger[]> merged = new HashMap<>(perRecipe.size() * 2);
+                for (Map.Entry<NamespacedKey, List<Trigger>> entry : perRecipe.entrySet()) {
+                    List<Trigger> combined = entry.getValue();
+                    if (!wildcards.isEmpty()) {
+                        combined = new ArrayList<>(combined.size() + wildcards.size());
+                        combined.addAll(entry.getValue());
+                        combined.addAll(wildcards);
+                        combined.sort(priorityOrder);
+                    }
+                    merged.put(entry.getKey(), combined.toArray(EMPTY_TRIGGERS));
+                }
+                byTypeAndRecipe.put(typeKey, Map.copyOf(merged));
+            }
         });
 
         return new TriggerSnapshot(
             Map.copyOf(sortedTriggers),
+            Map.copyOf(wildcardByType),
+            Map.copyOf(byTypeAndRecipe),
             Map.copyOf(newTriggerById),
-            Set.copyOf(newHasTriggerRecipeKeys),
             Set.copyOf(newMatchAllTypeKeys)
         );
     }
@@ -175,7 +213,23 @@ public enum TriggerManager implements LifecycleTask {
      * 该类型下是否存在任意触发器（供无配方维度的通用事件预检）
      */
     public boolean hasAnyTrigger(TriggerType triggerType) {
-        return !getTriggers(triggerType).isEmpty();
+        return snapshot.triggersByType().containsKey(triggerType.typeKey());
+    }
+
+    private Trigger[] matchedTriggers(TriggerType triggerType, @Nullable NamespacedKey recipeKey) {
+        TriggerSnapshot current = snapshot;
+        String typeKey = triggerType.typeKey();
+        if (recipeKey != null) {
+            Map<NamespacedKey, Trigger[]> byRecipe = current.triggersByTypeAndRecipe().get(typeKey);
+            if (byRecipe != null) {
+                Trigger[] specific = byRecipe.get(recipeKey);
+                if (specific != null) {
+                    return specific;
+                }
+            }
+        }
+        Trigger[] wildcards = current.wildcardTriggersByType().get(typeKey);
+        return wildcards != null ? wildcards : EMPTY_TRIGGERS;
     }
 
     /**
@@ -183,15 +237,26 @@ public enum TriggerManager implements LifecycleTask {
      * 如果配方的某个触发器正在冷却, 那么最少返回1
      */
     public int firePrepare(TriggerType triggerType, TriggerContext context) {
+        Trigger[] triggers = matchedTriggers(triggerType, context.recipeKey());
+        if (triggers.length == 0) {
+            return 0;
+        }
+        UUID invokerId = context.invokerId();
+        Invoker invoker = null;
         int denied = 0;
-        for (Trigger trigger : getTriggers(triggerType)) {
-            if (!trigger.matches(context.recipeKey())) continue;
-            if (cooldownManager.isOnCooldown(trigger, context.invokerId())) {
+        for (int i = 0; i < triggers.length; i++) {
+            Trigger trigger = triggers[i];
+            if (cooldownManager.isOnCooldown(trigger, invokerId)) {
                 denied++;
                 continue;
             }
-            if (!trigger.evaluateConditions(context)) {
-                denied++;
+            if (trigger.hasConditions()) {
+                if (invoker == null) {
+                    invoker = context.resolveInvoker();
+                }
+                if (!trigger.evaluateConditions(context.toScriptContext(invoker))) {
+                    denied++;
+                }
             }
         }
         return denied;
@@ -201,14 +266,22 @@ public enum TriggerManager implements LifecycleTask {
      * 触发实际事件阶段：评估条件，通过则执行 actions
      */
     public boolean fire(TriggerType triggerType, TriggerContext context) {
+        Trigger[] triggers = matchedTriggers(triggerType, context.recipeKey());
+        if (triggers.length == 0) {
+            return false;
+        }
+        UUID invokerId = context.invokerId();
+        Invoker invoker = null;
         boolean fired = false;
-        for (Trigger trigger : getTriggers(triggerType)) {
-            if (!trigger.matches(context.recipeKey())) continue;
-            if (cooldownManager.isOnCooldown(trigger, context.invokerId())) continue;
-            if (!trigger.evaluateConditions(context)) continue;
-
-            if (!cooldownManager.tryAcquire(trigger, context.invokerId())) continue;
-            trigger.execute(context);
+        for (int i = 0; i < triggers.length; i++) {
+            Trigger trigger = triggers[i];
+            if (cooldownManager.isOnCooldown(trigger, invokerId)) continue;
+            if (invoker == null) {
+                invoker = context.resolveInvoker();
+            }
+            if (trigger.hasConditions() && !trigger.evaluateConditions(context.toScriptContext(invoker))) continue;
+            if (!cooldownManager.tryAcquire(trigger, invokerId)) continue;
+            trigger.execute(context.toScriptContext(invoker));
             fired = true;
         }
         return fired;
@@ -237,12 +310,13 @@ public enum TriggerManager implements LifecycleTask {
             return false;
         }
         TriggerSnapshot current = snapshot;
-        if (current.matchAllTypeKeys().contains(triggerType.typeKey())) {
+        String typeKey = triggerType.typeKey();
+        if (current.matchAllTypeKeys().contains(typeKey)) {
             //如果这个类型的触发器有一个匹配所有配方的，且配方key不为null，那么无论如何返回true
             return true;
         }
-
-        return current.hasTriggerRecipeKeys().contains(recipeKey);
+        Map<NamespacedKey, Trigger[]> byRecipe = current.triggersByTypeAndRecipe().get(typeKey);
+        return byRecipe != null && byRecipe.containsKey(recipeKey);
     }
 
     // ---- 生命周期 ----

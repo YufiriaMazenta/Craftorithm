@@ -10,11 +10,10 @@ import org.bukkit.plugin.RegisteredListener;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.util.EventUtils;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 
 public class RecipeCheckRegisteredListener extends RegisteredListener {
-
-    private final UUID uniqueKey = UUID.randomUUID();
 
     public RecipeCheckRegisteredListener(@NotNull Listener listener, @NotNull EventExecutor executor, @NotNull EventPriority priority, @NotNull Plugin plugin, boolean ignoreCancelled) {
         super(listener, executor, priority, plugin, ignoreCancelled);
@@ -28,23 +27,23 @@ public class RecipeCheckRegisteredListener extends RegisteredListener {
         try {
             super.callEvent(event);
         } catch (Throwable throwable) {
-            StackTraceElement[] stackTraceElements = throwable.getStackTrace();
-            List<StackTraceElement> stackTraceElementList = new ArrayList<>(Arrays.asList(stackTraceElements));
-            stackTraceElementList.removeIf(stackTraceElement -> stackTraceElement.getClassName().equals(this.getClass().getName()));
-            throwable.setStackTrace(stackTraceElementList.toArray(new StackTraceElement[0]));
+            stripWrapperFrames(throwable, getClass().getName());
             throw throwable;
         }
     }
 
-    @Override
-    public boolean equals(Object object) {
-        if (!(object instanceof RecipeCheckRegisteredListener that)) return false;
-        return Objects.equals(uniqueKey, that.uniqueKey);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hashCode(uniqueKey);
+    static void stripWrapperFrames(Throwable throwable, String wrapperClassName) {
+        StackTraceElement[] elements = throwable.getStackTrace();
+        List<StackTraceElement> filtered = new ArrayList<>(elements.length);
+        for (int i = 0; i < elements.length; i++) {
+            StackTraceElement element = elements[i];
+            if (!element.getClassName().equals(wrapperClassName)) {
+                filtered.add(element);
+            }
+        }
+        if (filtered.size() != elements.length) {
+            throwable.setStackTrace(filtered.toArray(new StackTraceElement[0]));
+        }
     }
 
 }

@@ -21,6 +21,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 import pers.yufiria.craftorithm.ui.custom.CustomMenuManager;
@@ -73,19 +74,46 @@ public enum ActionModule implements ScriptModule {
         registry.register(moduleName, "set_inv_item", this::setInvItem);
     }
 
-    private ScriptValue setInvItem(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
-            return ScriptValue.nil();
+    static @Nullable Player resolvePlayer(ScriptContext ctx) {
+        Invoker invoker = ctx.invoker();
+        if (invoker == null) {
+            return null;
         }
-        Player player = playerOpt.get();
-        Inventory topInventory = InventoryViewHelper.getTopInventory(player);
+        if (invoker.platformInvoker() instanceof Player player) {
+            return player;
+        }
+        return PlayerUtils.getPlayerFromInvoker(invoker);
+    }
+
+    private static String concatArgs(ScriptValue... args) {
+        if (args.length == 1) {
+            return args[0].asString();
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < args.length; i++) {
+            sb.append(args[i].asString());
+        }
+        return sb.toString();
+    }
+
+    private static String applyPlaceholders(@Nullable Player player, String text) {
+        if (player == null || text.indexOf('%') < 0) {
+            return text;
+        }
+        return BukkitTextProcessor.placeholder(player, text);
+    }
+
+    private ScriptValue setInvItem(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 2) {
             return ScriptValue.nil();
         }
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
+            return ScriptValue.nil();
+        }
+        Inventory topInventory = InventoryViewHelper.getTopInventory(player);
         int slot = (int) args[0].asNumber();
-        String itemIdStr = args[1].asString();
-        NamespacedItemIdStack itemIdStack = NamespacedItemIdStack.fromString(itemIdStr);
+        NamespacedItemIdStack itemIdStack = NamespacedItemIdStack.fromString(args[1].asString());
         if (itemIdStack == null) {
             return ScriptValue.of(false);
         }
@@ -93,24 +121,24 @@ public enum ActionModule implements ScriptModule {
         if (itemStackOpt.isEmpty()) {
             return ScriptValue.of(false);
         }
+        ItemStack stack = itemStackOpt.get();
         CrypticLibBukkit.scheduler().entity(player).submit(() -> {
             ItemStack slotItem = topInventory.getItem(slot);
             if (ItemHelper.isAir(slotItem)) {
-                topInventory.setItem(slot, itemStackOpt.get());
+                topInventory.setItem(slot, stack);
             } else {
                 //对应位置已经有物品了,那我们就尝试放入,如果不能放入就丢在地上
-                InventoryHelper.addItemOrDrop(topInventory, itemStackOpt.get());
+                InventoryHelper.addItemOrDrop(topInventory, stack);
             }
         });
         return ScriptValue.of(true);
     }
 
     private ScriptValue back(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         Optional<Menu> openingMenuOpt = MenuHelper.getOpeningMenu(player);
         CrypticLib.debug("is opening menu: " + openingMenuOpt.isPresent());
         openingMenuOpt.ifPresent(menu -> menu.openParentMenu(parentMenu -> {
@@ -125,13 +153,11 @@ public enum ActionModule implements ScriptModule {
         if (args.length < 1) {
             return ScriptValue.of(false);
         }
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
-        String menuName = args[0].asString();
-        CustomMenuManager.INSTANCE.openMenu(player, menuName, result -> {
+        CustomMenuManager.INSTANCE.openMenu(player, args[0].asString(), result -> {
         });
         return ScriptValue.nil();
     }
@@ -139,25 +165,14 @@ public enum ActionModule implements ScriptModule {
     private ScriptValue command(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.of(false);
         Invoker invoker = ctx.invoker();
-        StringBuilder sb = new StringBuilder();
-        for (ScriptValue arg : args) {
-            sb.append(arg.asString());
-        }
-        String cmd = sb.toString();
-        if (invoker.isPlayer()) {
-            String finalCmd = cmd;
-            cmd = invoker.asPlayer().getPlatformPlayer(Bukkit::getPlayer)
-                .map(player -> BukkitTextProcessor.placeholder(player, finalCmd))
-                .orElse(cmd);
-        }
+        String cmd = applyPlaceholders(resolvePlayer(ctx), concatArgs(args));
 
         CommandSender commandSender = (CommandSender) invoker.platformInvoker();
         if (!CrypticLibBukkit.isFolia()) {
             return ScriptValue.of(Bukkit.dispatchCommand(commandSender, cmd));
         } else {
             //垃圾folia
-            String finalCmd = cmd;
-            Runnable task = () -> Bukkit.dispatchCommand(commandSender, finalCmd);
+            Runnable task = () -> Bukkit.dispatchCommand(commandSender, cmd);
             if (commandSender instanceof Entity entity) {
                 CrypticLibBukkit.scheduler().entity(entity).onRetired(task).submit(task);
             } else {
@@ -169,83 +184,49 @@ public enum ActionModule implements ScriptModule {
 
     private ScriptValue console(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.of(false);
-        Invoker invoker = ctx.invoker();
-        StringBuilder sb = new StringBuilder();
-        for (ScriptValue arg : args) {
-            sb.append(arg.asString());
-        }
-        String cmd = sb.toString();
-        if (invoker.isPlayer()) {
-            String finalCmd = cmd;
-            cmd = invoker.asPlayer().getPlatformPlayer(Bukkit::getPlayer)
-                .map(player -> BukkitTextProcessor.placeholder(player, finalCmd))
-                .orElse(cmd);
-        }
+        String cmd = applyPlaceholders(resolvePlayer(ctx), concatArgs(args));
 
         if (!CrypticLibBukkit.isFolia()) {
             return ScriptValue.of(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd));
         } else {
-            String finalCmd1 = cmd;
-            CrypticLibBukkit.scheduler().submit(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), finalCmd1));
+            CrypticLibBukkit.scheduler().submit(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd));
             return ScriptValue.of(true);
         }
     }
 
     private ScriptValue tell(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.nil();
-        Invoker invoker = ctx.invoker();
-        StringBuilder sb = new StringBuilder();
-        for (ScriptValue arg : args) {
-            sb.append(arg.asString());
-        }
-        String msg = sb.toString();
-        if (invoker.isPlayer()) {
-            String finalMsg = msg;
-            msg = invoker.asPlayer().getPlatformPlayer(Bukkit::getPlayer)
-                .map(player -> BukkitTextProcessor.placeholder(player, finalMsg))
-                .orElse(msg);
-        }
-        invoker.sendMsg(msg);
+        String msg = applyPlaceholders(resolvePlayer(ctx), concatArgs(args));
+        ctx.invoker().sendMsg(msg);
         return ScriptValue.nil();
     }
 
     private ScriptValue actionbar(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.nil();
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
-        StringBuilder sb = new StringBuilder();
-        for (ScriptValue arg : args) {
-            sb.append(arg.asString());
-        }
-        String msg = BukkitTextProcessor.placeholder(player, sb.toString());
+        String msg = applyPlaceholders(player, concatArgs(args));
         BukkitPlayer.byPlayer(player).sendActionBar(msg);
         return ScriptValue.nil();
     }
 
     private ScriptValue title(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.nil();
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
-        String title = BukkitTextProcessor.placeholder(player, args[0].asString());
-        String subtitle = args.length > 1 ? BukkitTextProcessor.placeholder(player, args[1].asString()) : "";
+        String title = applyPlaceholders(player, args[0].asString());
+        String subtitle = args.length > 1 ? applyPlaceholders(player, args[1].asString()) : "";
         BukkitPlayer.byPlayer(player).sendTitle(title, subtitle, 10, 70, 20);
         return ScriptValue.nil();
     }
 
     private ScriptValue log(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.nil();
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        StringBuilder sb = new StringBuilder();
-        for (ScriptValue arg : args) {
-            sb.append(arg.asString());
-        }
-        String msg = BukkitTextProcessor.placeholder(playerOpt.orElse(null), sb.toString());
+        String msg = BukkitTextProcessor.placeholder(resolvePlayer(ctx), concatArgs(args));
         CrypticLib.info(msg);
         return ScriptValue.nil();
     }
@@ -254,11 +235,10 @@ public enum ActionModule implements ScriptModule {
         if (args.length < 1) {
             return ScriptValue.nil();
         }
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         int amount = (int) args[0].asNumber();
         player.setLevel(Math.max(0, player.getLevel() - amount));
         return ScriptValue.of(player.getLevel());
@@ -268,11 +248,10 @@ public enum ActionModule implements ScriptModule {
         if (args.length < 1) {
             return ScriptValue.nil();
         }
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         int amount = (int) args[0].asNumber();
         player.setLevel(player.getLevel() + amount);
         return ScriptValue.of(player.getLevel());
@@ -282,34 +261,30 @@ public enum ActionModule implements ScriptModule {
         if (args.length < 1) {
             return ScriptValue.nil();
         }
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         int amount = (int) args[0].asNumber();
         player.giveExp(Math.max(0, amount));
         return ScriptValue.of(player.getLevel());
     }
 
-
     private ScriptValue close(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         CrypticLibBukkit.scheduler().entity(player).submit(player::closeInventory);
         return ScriptValue.nil();
     }
 
     private ScriptValue discoverRecipe(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.of(false);
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         RecipeUtils.discoverRecipe(player, args[0].asString(), count -> {
             ctx.invoker().sendMsg("Discovered <count> recipes for <player>", Map.of(
                 "<count>", String.valueOf(count),
@@ -327,11 +302,10 @@ public enum ActionModule implements ScriptModule {
 
     private ScriptValue undiscoverRecipe(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.of(false);
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         RecipeUtils.undiscoverRecipe(player, args[0].asString(), count -> {
             ctx.invoker().sendMsg("Undiscovered <count> recipes for <player>", Map.of(
                 "<count>", String.valueOf(count),
@@ -355,29 +329,25 @@ public enum ActionModule implements ScriptModule {
      */
     private ScriptValue sound(ScriptContext ctx, ScriptVM vm, ScriptValue... args) {
         if (args.length < 1) return ScriptValue.nil();
-        Optional<Player> playerOpt = PlayerUtils.getPlayerOpt(PlayerUtils.getPlayerIdFromInvoker(ctx.invoker()));
-        if (playerOpt.isEmpty()) {
+        Player player = resolvePlayer(ctx);
+        if (player == null) {
             return ScriptValue.nil();
         }
-        Player player = playerOpt.get();
         String soundName = args[0].asString();
         float volume = args.length > 1 ? (float) args[1].asNumber() : 1.0f;
         float pitch = args.length > 2 ? (float) args[2].asNumber() : 1.0f;
+        NamespacedKey soundKey = NamespacedKey.fromString(soundName);
+        if (soundKey == null) {
+            return ScriptValue.nil();
+        }
         if (MinecraftVersion.current().afterOrEquals(MinecraftVersion.V1_21_4)) {
-            NamespacedKey soundKey = NamespacedKey.fromString(soundName);
-            if (soundKey == null) {
-                return ScriptValue.nil();
-            }
             Sound sound = Registry.SOUNDS.get(soundKey);
             if (sound == null) {
                 return ScriptValue.nil();
             }
             player.playSound(player.getLocation(), sound, volume, pitch);
         } else {
-            NamespacedKey soundKey = NamespacedKey.fromString(soundName);
-            if (soundKey != null) {
-                player.playSound(player.getLocation(), soundKey.getKey(), volume, pitch);
-            }
+            player.playSound(player.getLocation(), soundKey.getKey(), volume, pitch);
         }
         return ScriptValue.nil();
     }

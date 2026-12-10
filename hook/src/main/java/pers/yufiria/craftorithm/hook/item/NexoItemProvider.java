@@ -3,41 +3,27 @@ package pers.yufiria.craftorithm.hook.item;
 import com.nexomc.nexo.api.NexoItems;
 import com.nexomc.nexo.items.ItemBuilder;
 import org.bukkit.inventory.ItemStack;
-import org.jspecify.annotations.NonNull;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum NexoItemProvider implements ItemProvider {
+public final class NexoItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final NexoItemProvider INSTANCE = new NexoItemProvider();
 
-    @Override
-    public @NonNull String namespace() {
-        return "nexo";
+    private NexoItemProvider() {
+        super("nexo");
     }
 
     @Override
-    public NamespacedItemId matchItemId(ItemStack itemStack) {
-        if (!NexoItems.exists(itemStack))
-            return null;
-        String itemId = NexoItems.idFromItem(itemStack);
-        if (itemId == null) {
-            return null;
-        }
-        return NamespacedItemId.of(
-            namespace(),
-            itemId
-        );
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
+        return NexoItems.idFromItem(itemStack);
     }
 
     @Override
-    public ItemStack matchItem(String itemName) {
+    public @Nullable ItemStack matchItem(String itemName) {
         ItemBuilder itemBuilder = NexoItems.itemFromId(itemName);
-        if (itemBuilder == null) {
-            return null;
-        }
-        return itemBuilder.build();
+        return itemBuilder != null ? itemBuilder.build() : null;
     }
-
 
 }

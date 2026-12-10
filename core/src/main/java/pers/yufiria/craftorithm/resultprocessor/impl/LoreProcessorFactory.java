@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.resultprocessor.impl;
 
-import crypticlib.chat.BukkitTextProcessor;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -8,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.resultprocessor.ComponentProcessorFactory;
 import pers.yufiria.craftorithm.resultprocessor.ItemWrapper;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessor;
+import pers.yufiria.craftorithm.resultprocessor.behavior.BehaviorContext;
 import pers.yufiria.craftorithm.resultprocessor.behavior.BehaviorRegistrar;
 import pers.yufiria.craftorithm.resultprocessor.behavior.Behaviors;
 import pers.yufiria.craftorithm.resultprocessor.value.ValueProvider;
@@ -15,12 +15,15 @@ import pers.yufiria.craftorithm.resultprocessor.value.ValueProviders;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 public enum LoreProcessorFactory implements ComponentProcessorFactory {
 
     INSTANCE;
 
     public static final String COMPONENT_NAME = "lore";
+    @SuppressWarnings("unchecked")
+    private static final ValueProvider<String>[] EMPTY_LINES = new ValueProvider[0];
 
     @Override
     public String componentName() {
@@ -29,17 +32,17 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
 
     @Override
     public void declareBehaviors(BehaviorRegistrar registrar) {
-        registrar.behavior(Behaviors.COPY_FROM_SOURCE, (context, data) -> copyFromSource())
-            .behavior(Behaviors.ADD, (context, data) -> add(data))
-            .behavior(Behaviors.SET, (context, data) -> set(data))
-            .behavior(Behaviors.MERGE_SOURCE, (context, data) -> mergeSource())
-            .behavior(Behaviors.REMOVE, (context, data) -> remove(data));
+        registrar.behavior(Behaviors.COPY_FROM_SOURCE, (context, data) -> copyFromSource(context))
+            .behavior(Behaviors.ADD, this::add)
+            .behavior(Behaviors.SET, this::set)
+            .behavior(Behaviors.MERGE_SOURCE, (context, data) -> mergeSource(context))
+            .behavior(Behaviors.REMOVE, this::remove);
     }
 
-    private ResultProcessor copyFromSource() {
-        return ProcessorUtils.processorRequireSource(COMPONENT_NAME + "/copy_from_source", (sourceItem, resultItem, player) -> {
+    private ResultProcessor copyFromSource(BehaviorContext context) {
+        return context.requireSource((sourceItem, resultItem, player) -> {
             ItemMeta sourceMeta = sourceItem.meta();
-            if (!sourceMeta.hasLore()) {
+            if (sourceMeta == null || !sourceMeta.hasLore()) {
                 return;
             }
             List<String> sourceLore = sourceMeta.getLore();
@@ -50,10 +53,10 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
     /**
      * 合并为结果 lore 在前，源 lore 追加在后
      */
-    private ResultProcessor mergeSource() {
-        return ProcessorUtils.processorRequireSource(COMPONENT_NAME + "/merge_source", (sourceItem, resultItem, player) -> {
+    private ResultProcessor mergeSource(BehaviorContext context) {
+        return context.requireSource((sourceItem, resultItem, player) -> {
             ItemMeta sourceMeta = sourceItem.meta();
-            if (!sourceMeta.hasLore()) {
+            if (sourceMeta == null || !sourceMeta.hasLore()) {
                 return;
             }
             List<String> sourceLore = sourceMeta.getLore();
@@ -62,7 +65,9 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
                     meta.setLore(sourceLore);
                     return;
                 }
-                List<String> merged = new ArrayList<>(meta.getLore());
+                List<String> currentLore = meta.getLore();
+                List<String> merged = new ArrayList<>(currentLore.size() + sourceLore.size());
+                merged.addAll(currentLore);
                 merged.addAll(sourceLore);
                 meta.setLore(merged);
             });
@@ -72,18 +77,21 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
     /**
      * 追加到结果物品已有的 lore 之后
      */
-    private ResultProcessor add(@Nullable ConfigurationSection data) {
-        List<ValueProvider<String>> lines = parseValueProviders(data);
-        return ProcessorUtils.processor(COMPONENT_NAME + "/add", (sourceItem, resultItem, player) -> {
-            if (lines.isEmpty()) {
+    private ResultProcessor add(BehaviorContext context, @Nullable ConfigurationSection data) {
+        ValueProvider<String>[] lines = parseValueProviders(data);
+        return context.processor((sourceItem, resultItem, player) -> {
+            if (lines.length == 0) {
                 return;
             }
             List<String> parsed = parseLines(lines, sourceItem, resultItem, player);
             resultItem.edit(meta -> {
-                List<String> merged = new ArrayList<>();
-                if (meta.hasLore()) {
-                    merged.addAll(meta.getLore());
+                if (!meta.hasLore()) {
+                    meta.setLore(parsed);
+                    return;
                 }
+                List<String> current = meta.getLore();
+                List<String> merged = new ArrayList<>(current.size() + parsed.size());
+                merged.addAll(current);
                 merged.addAll(parsed);
                 meta.setLore(merged);
             });
@@ -93,11 +101,11 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
     /**
      * 整体替换结果物品的 lore
      */
-    private ResultProcessor set(@Nullable ConfigurationSection data) {
-        List<ValueProvider<String>> lines = parseValueProviders(data);
-        return ProcessorUtils.processor(COMPONENT_NAME + "/set", (sourceItem, resultItem, player) -> {
+    private ResultProcessor set(BehaviorContext context, @Nullable ConfigurationSection data) {
+        ValueProvider<String>[] lines = parseValueProviders(data);
+        return context.processor((sourceItem, resultItem, player) -> {
             List<String> parsed = parseLines(lines, sourceItem, resultItem, player);
-            if (parsed.isEmpty() && !lines.isEmpty()) {
+            if (parsed.isEmpty() && lines.length > 0) {
                 //所有行都求值失败时不要把原有 lore 清空
                 return;
             }
@@ -105,42 +113,49 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
         });
     }
 
-    private List<ValueProvider<String>> parseValueProviders(@Nullable ConfigurationSection data) {
+    @SuppressWarnings("unchecked")
+    private ValueProvider<String>[] parseValueProviders(@Nullable ConfigurationSection data) {
         if (data == null) {
-            return List.of();
+            return EMPTY_LINES;
         }
         List<String> rawLines = data.getStringList("value");
-        List<ValueProvider<String>> providers = new ArrayList<>(rawLines.size());
-        for (String line : rawLines) {
-            providers.add(ValueProviders.textValue(line, line, COMPONENT_NAME + "/value"));
+        if (rawLines.isEmpty()) {
+            return EMPTY_LINES;
+        }
+        ValueProvider<String>[] providers = new ValueProvider[rawLines.size()];
+        for (int i = 0; i < rawLines.size(); i++) {
+            String line = rawLines.get(i);
+            providers[i] = ValueProviders.textValue(line, line, COMPONENT_NAME + "/value");
         }
         return providers;
     }
 
     private List<String> parseLines(
-        List<ValueProvider<String>> lines,
+        ValueProvider<String>[] lines,
         @Nullable ItemWrapper sourceItem,
         ItemWrapper resultItem,
         @Nullable Player player
     ) {
-        List<String> parsed = new ArrayList<>(lines.size());
-        for (ValueProvider<String> line : lines) {
-            String text = line.resolve(player, sourceItem, resultItem);
+        List<String> parsed = new ArrayList<>(lines.length);
+        for (int i = 0; i < lines.length; i++) {
+            String text = lines[i].resolve(player, sourceItem, resultItem);
             if (text == null) {
                 //脚本求值失败: 只跳过这一行
                 continue;
             }
-            String withPlaceholders = player != null ? BukkitTextProcessor.placeholder(player, text) : text;
-            parsed.add(BukkitTextProcessor.color(withPlaceholders));
+            parsed.add(ProcessorUtils.parseText(text, player));
         }
         return parsed;
     }
 
-    private ResultProcessor remove(@Nullable ConfigurationSection data) {
-        List<String> targets = parseRemoveTargets(data);
-        return ProcessorUtils.processor(COMPONENT_NAME + "/remove", (sourceItem, resultItem, player) -> {
+    private ResultProcessor remove(BehaviorContext context, @Nullable ConfigurationSection data) {
+        Set<String> targets = parseRemoveTargets(data);
+        return context.processor((sourceItem, resultItem, player) -> {
             if (targets == null) {
                 resultItem.edit(meta -> meta.setLore(null));
+                return;
+            }
+            if (targets.isEmpty()) {
                 return;
             }
             resultItem.edit(meta -> {
@@ -157,11 +172,11 @@ public enum LoreProcessorFactory implements ComponentProcessorFactory {
     /**
      * @return null 表示没有写 data, 即清空全部
      */
-    private @Nullable List<String> parseRemoveTargets(@Nullable ConfigurationSection data) {
+    private @Nullable Set<String> parseRemoveTargets(@Nullable ConfigurationSection data) {
         if (data == null || data.getKeys(false).isEmpty()) {
             return null;
         }
-        return List.copyOf(data.getStringList("value"));
+        return Set.copyOf(data.getStringList("value"));
     }
 
 }

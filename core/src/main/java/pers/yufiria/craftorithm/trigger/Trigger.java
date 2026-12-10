@@ -1,10 +1,13 @@
 package pers.yufiria.craftorithm.trigger;
 
+import crypticlib.script.ScriptContext;
 import crypticlib.script.compile.CompiledScript;
 import org.bukkit.NamespacedKey;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 触发器数据模型
@@ -24,6 +27,7 @@ public class Trigger {
     private final String id;
     private final String typeKey;
     private final List<NamespacedKey> recipes;
+    private final Set<NamespacedKey> recipeSet;
     private final CompiledScript conditionScript;  // 条件脚本（正向，成立=放行）
     private final CompiledScript actionScript;     // 动作脚本
     private final int priority;
@@ -45,6 +49,17 @@ public class Trigger {
         this.id = id;
         this.typeKey = typeKey;
         this.recipes = recipes;
+        if (recipes == null || recipes.isEmpty()) {
+            this.recipeSet = Set.of();
+        } else {
+            Set<NamespacedKey> set = new HashSet<>(recipes.size() * 2);
+            for (NamespacedKey key : recipes) {
+                if (key != null) {
+                    set.add(key);
+                }
+            }
+            this.recipeSet = Set.copyOf(set);
+        }
         this.conditionScript = conditionScript;
         this.actionScript = actionScript;
         this.priority = priority;
@@ -65,6 +80,10 @@ public class Trigger {
         return recipes;
     }
 
+    Set<NamespacedKey> recipeSet() {
+        return recipeSet;
+    }
+
     public int priority() {
         return priority;
     }
@@ -81,6 +100,10 @@ public class Trigger {
         return perPlayer;
     }
 
+    public boolean hasConditions() {
+        return conditionScript != null;
+    }
+
     /**
      * 检查是否匹配
      * recipes 为空时匹配所有（包括非配方事件）
@@ -89,7 +112,7 @@ public class Trigger {
     public boolean matches(@Nullable NamespacedKey recipeKey) {
         if (recipes.isEmpty()) return true;
         if (recipeKey == null) return false;
-        return recipes.contains(recipeKey);
+        return recipeSet.contains(recipeKey);
     }
 
     /**
@@ -101,11 +124,20 @@ public class Trigger {
         return conditionScript.execute(context.toScriptContext()).asBoolean();
     }
 
+    boolean evaluateConditions(ScriptContext scriptContext) {
+        if (conditionScript == null) return true;
+        return conditionScript.execute(scriptContext).asBoolean();
+    }
+
     /**
      * 执行动作脚本
      */
     public void execute(TriggerContext context) {
         actionScript.execute(context.toScriptContext());
+    }
+
+    void execute(ScriptContext scriptContext) {
+        actionScript.execute(scriptContext);
     }
 
 }

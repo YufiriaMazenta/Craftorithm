@@ -79,7 +79,7 @@ public enum ComponentProcessors12102 implements ComponentProcessorFactory, Lifec
             registrar
                 .behavior(Behaviors.COPY_FROM_SOURCE, (context, data) -> context.requireSource((sourceItem, resultItem, player) -> {
                     ItemMeta sourceMeta = sourceItem.meta();
-                    if (!sourceMeta.hasUseCooldown()) {
+                    if (sourceMeta == null || !sourceMeta.hasUseCooldown()) {
                         return;
                     }
                     UseCooldownComponent sourceComponent = sourceMeta.getUseCooldown();
@@ -119,7 +119,7 @@ public enum ComponentProcessors12102 implements ComponentProcessorFactory, Lifec
             registrar
                 .behavior(Behaviors.COPY_FROM_SOURCE, (context, data) -> context.requireSource((sourceItem, resultItem, player) -> {
                     ItemMeta sourceMeta = sourceItem.meta();
-                    if (!sourceMeta.hasDamageResistant()) {
+                    if (sourceMeta == null || !sourceMeta.hasDamageResistant()) {
                         return;
                     }
                     resultItem.edit(resultMeta -> resultMeta.setDamageResistant(sourceMeta.getDamageResistant()));

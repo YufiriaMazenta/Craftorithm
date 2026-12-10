@@ -40,14 +40,17 @@ public class GenericEventTriggerType implements TriggerType {
     ) {
         this(typeKey, eventClass, event -> {
             Player player = playerExtractor.extract(event);
-            Map<String, ScriptValue> vars = new HashMap<>();
+            if (player == null) {
+                return null;
+            }
+            Map<String, ScriptValue> vars = new HashMap<>(Math.max(4, (variableExtractors.size() + 1) * 2));
             for (Map.Entry<String, EventVariableExtractor> entry : variableExtractors.entrySet()) {
                 ScriptValue val = entry.getValue().extract(event);
                 if (val != null) {
                     vars.put(entry.getKey(), val);
                 }
             }
-            return new TriggerContext(player, vars);
+            return TriggerContext.wrapOwned(player, vars);
         });
     }
 

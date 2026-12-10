@@ -45,6 +45,7 @@ public enum CraftingTriggerHandler implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCraft(CraftItemEvent event) {
+        if (!TriggerListenerUtils.isRealCraftClick(event)) return;
         if (!TriggerManager.INSTANCE.hasTrigger(
             CraftTriggerTypes.CRAFTING,
             RecipeManager.INSTANCE.getRecipeKey(event.getRecipe())
@@ -55,7 +56,6 @@ public enum CraftingTriggerHandler implements Listener {
 
         TriggerContext ctx = CraftTriggerTypes.CRAFTING.extractContext(event);
         if (ctx == null) return;
-        if (!TriggerListenerUtils.isRealCraftClick(event)) return;
         TriggerManager.INSTANCE.fire(CraftTriggerTypes.CRAFTING, ctx);
     }
 

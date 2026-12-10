@@ -11,12 +11,9 @@ import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.RecipeTypeRegistry;
 import pers.yufiria.craftorithm.trigger.TriggerContext;
-import pers.yufiria.craftorithm.util.CollectionsUtils;
 import pers.yufiria.craftorithm.util.EventUtils;
 import pers.yufiria.craftorithm.util.RecipeUtils;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -75,19 +72,33 @@ public class CraftingEventExtractor implements CraftEventExtractor {
 
     private static void addIngredientsFromMatrix(TriggerContext ctx, ItemStack[] matrix) {
         int cols = (int) Math.sqrt(matrix.length);
-        List<List<ItemStack>> grid = new ArrayList<>();
+        int minRow = cols;
+        int maxRow = -1;
+        int minCol = cols;
+        int maxCol = -1;
         for (int r = 0; r < cols; r++) {
-            List<ItemStack> row = new ArrayList<>();
+            int rowOffset = r * cols;
             for (int c = 0; c < cols; c++) {
-                row.add(matrix[r * cols + c]);
+                ItemStack item = matrix[rowOffset + c];
+                if (item != null && !item.isEmpty()) {
+                    if (r < minRow) minRow = r;
+                    if (r > maxRow) maxRow = r;
+                    if (c < minCol) minCol = c;
+                    if (c > maxCol) maxCol = c;
+                }
             }
-            grid.add(row);
         }
-        CollectionsUtils.trimEmptyBorders(grid, item -> item == null || item.isEmpty());
-        for (int r = 0; r < grid.size(); r++) {
-            List<ItemStack> row = grid.get(r);
-            for (int c = 0; c < row.size(); c++) {
-                ctx.putItem("ingredient_" + r + "_" + c, row.get(c));
+        if (maxRow < minRow) {
+            return;
+        }
+        for (int r = minRow; r <= maxRow; r++) {
+            int rowOffset = r * cols;
+            int relR = r - minRow;
+            for (int c = minCol; c <= maxCol; c++) {
+                ItemStack item = matrix[rowOffset + c];
+                if (item != null && !item.isEmpty()) {
+                    ctx.putItem("ingredient_" + relR + "_" + (c - minCol), item);
+                }
             }
         }
     }

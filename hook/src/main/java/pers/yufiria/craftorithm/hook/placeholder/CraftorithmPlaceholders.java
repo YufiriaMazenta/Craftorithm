@@ -33,42 +33,36 @@ public class CraftorithmPlaceholders extends PlaceholderExpansion {
 
     @Override
     public @Nullable String onPlaceholderRequest(Player player, @NotNull String params) {
-        String type, argument;
-        if (!params.contains("_")) {
+        int underscoreIndex = params.indexOf('_');
+        String type;
+        String argument;
+        if (underscoreIndex == -1) {
             type = params;
             argument = null;
         } else {
-            type = params.substring(0, params.indexOf("_"));
-            argument = params.substring(params.indexOf("_") + 1);
+            type = params.substring(0, underscoreIndex);
+            argument = params.substring(underscoreIndex + 1);
         }
-        switch (type) {
-            case "discovered" -> {
-                if (player == null) {
-                    return null;
-                }
-                if (argument == null) {
-                    return String.valueOf(player.getDiscoveredRecipes().size());
-                }
-                if (argument.equals(RecipeManager.INSTANCE.PLUGIN_RECIPE_NAMESPACE)) {
-                    return String.valueOf(
-                        player.getDiscoveredRecipes()
-                            .stream()
-                            .filter(
-                                it -> it.getNamespace().equals(RecipeManager.INSTANCE.PLUGIN_RECIPE_NAMESPACE)
-                            )
-                            .count()
-                    );
-                }
-                Key key = Key.key(argument);
-                if (key == null) {
-                    return null;
-                }
-                NamespacedKey recipeKey = new NamespacedKey(key.namespace(), key.key());
-                return String.valueOf(player.hasDiscoveredRecipe(recipeKey));
-            }
-            default -> {
-                return null;
-            }
+        if (!"discovered".equals(type) || player == null) {
+            return null;
         }
+        if (argument == null) {
+            return String.valueOf(player.getDiscoveredRecipes().size());
+        }
+        if (argument.equals(RecipeManager.INSTANCE.PLUGIN_RECIPE_NAMESPACE)) {
+            int count = 0;
+            for (NamespacedKey key : player.getDiscoveredRecipes()) {
+                if (key.getNamespace().equals(RecipeManager.INSTANCE.PLUGIN_RECIPE_NAMESPACE)) {
+                    count++;
+                }
+            }
+            return String.valueOf(count);
+        }
+        Key key = Key.key(argument);
+        if (key == null) {
+            return null;
+        }
+        NamespacedKey recipeKey = new NamespacedKey(key.namespace(), key.key());
+        return String.valueOf(player.hasDiscoveredRecipe(recipeKey));
     }
 }

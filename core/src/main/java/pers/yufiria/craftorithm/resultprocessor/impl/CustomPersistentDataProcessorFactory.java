@@ -10,6 +10,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.resultprocessor.ComponentProcessorFactory;
 import pers.yufiria.craftorithm.resultprocessor.ResultProcessor;
+import pers.yufiria.craftorithm.resultprocessor.behavior.BehaviorContext;
 import pers.yufiria.craftorithm.resultprocessor.behavior.BehaviorRegistrar;
 import pers.yufiria.craftorithm.resultprocessor.behavior.Behaviors;
 
@@ -17,12 +18,34 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFactory {
 
     INSTANCE;
 
     public static final String COMPONENT_NAME = "custom_persistent_data";
+
+    private static final Map<String, PersistentDataType<?, ?>> KNOWN_DATA_TYPES = Map.ofEntries(
+        Map.entry("BYTE", PersistentDataType.BYTE),
+        Map.entry("SHORT", PersistentDataType.SHORT),
+        Map.entry("INTEGER", PersistentDataType.INTEGER),
+        Map.entry("LONG", PersistentDataType.LONG),
+        Map.entry("FLOAT", PersistentDataType.FLOAT),
+        Map.entry("DOUBLE", PersistentDataType.DOUBLE),
+        Map.entry("BOOLEAN", PersistentDataType.BOOLEAN),
+        Map.entry("STRING", PersistentDataType.STRING),
+        Map.entry("BYTE_ARRAY", PersistentDataType.BYTE_ARRAY),
+        Map.entry("INTEGER_ARRAY", PersistentDataType.INTEGER_ARRAY),
+        Map.entry("LONG_ARRAY", PersistentDataType.LONG_ARRAY),
+        Map.entry("TAG_CONTAINER", PersistentDataType.TAG_CONTAINER)
+    );
+
+    private record PdcEntry<T, Z>(NamespacedKey key, PersistentDataType<T, Z> type, Z value) {
+        void apply(PersistentDataContainer pdc) {
+            pdc.set(key, type, value);
+        }
+    }
 
     @Override
     public String componentName() {
@@ -31,121 +54,144 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
 
     @Override
     public void declareBehaviors(BehaviorRegistrar registrar) {
-        registrar.behavior(Behaviors.COPY_FROM_SOURCE, (context, data) -> createCopyFromSource(data))
-            .behavior(Behaviors.ADD, (context, data) -> createAdd(data))
-            .behavior(Behaviors.SET, (context, data) -> createSet(data))
-            .behavior(Behaviors.MERGE_SOURCE, (context, data) -> createMergeSource(data))
-            .behavior(Behaviors.REMOVE, (context, data) -> createRemove(data));
+        registrar.behavior(Behaviors.COPY_FROM_SOURCE, this::createCopyFromSource)
+            .behavior(Behaviors.ADD, this::createAdd)
+            .behavior(Behaviors.SET, this::createSet)
+            .behavior(Behaviors.MERGE_SOURCE, this::createMergeSource)
+            .behavior(Behaviors.REMOVE, this::createRemove);
     }
 
-    private ResultProcessor createCopyFromSource(@Nullable ConfigurationSection data) {
+    private ResultProcessor createCopyFromSource(BehaviorContext context, @Nullable ConfigurationSection data) {
         NamespacedKey key = parseKey(data);
         PersistentDataType<?, ?> type = parseType(data);
-        return ProcessorUtils.processorRequireSource(COMPONENT_NAME + "/copy_from_source", (sourceItem, resultItem, player) -> {
+        return context.requireSource((sourceItem, resultItem, player) -> {
             ItemMeta sourceMeta = sourceItem.meta();
-            resultItem.edit(resultMeta -> {
-                PersistentDataContainer sourcePdc = sourceMeta.getPersistentDataContainer();
-                PersistentDataContainer resultPdc = resultMeta.getPersistentDataContainer();
-                if (key == null || type == null) {
-                    sourcePdc.copyTo(resultPdc, true);
+            if (sourceMeta == null) {
+                return;
+            }
+            PersistentDataContainer sourcePdc = sourceMeta.getPersistentDataContainer();
+            if (key != null && type != null) {
+                if (!sourcePdc.has(key, type)) {
                     return;
                 }
-                if (sourcePdc.has(key, type)) {
-                    copyPdcValue(sourcePdc, resultPdc, key, type);
-                }
-            });
+                resultItem.edit(resultMeta -> copyPdcValue(sourcePdc, resultMeta.getPersistentDataContainer(), key, type));
+                return;
+            }
+            if (sourcePdc.isEmpty()) {
+                return;
+            }
+            resultItem.edit(resultMeta -> sourcePdc.copyTo(resultMeta.getPersistentDataContainer(), true));
         });
     }
 
-    private ResultProcessor createAdd(@Nullable ConfigurationSection data) {
+    private ResultProcessor createAdd(BehaviorContext context, @Nullable ConfigurationSection data) {
         if (data == null || data.getKeys(false).isEmpty()) {
             //配置缺 data 时只降级这一个组件并告警, 不影响同配方的其它组件
             CrypticLib.warn(COMPONENT_NAME + " add requires data with entries, this processor will be skipped");
-            return ProcessorUtils.noop(COMPONENT_NAME);
+            return context.processor((sourceItem, resultItem, player) -> {
+            });
         }
-        return ProcessorUtils.processor(COMPONENT_NAME + "/add", (sourceItem, resultItem, player) ->
-            resultItem.edit(resultMeta -> writeEntries(resultMeta.getPersistentDataContainer(), data))
+        PdcEntry<?, ?>[] entries = parseEntries(data);
+        return context.processor((sourceItem, resultItem, player) ->
+            resultItem.edit(resultMeta -> writeEntries(resultMeta.getPersistentDataContainer(), entries))
         );
     }
 
     /**
      * 清空结果物品的全部持久数据后写入
      */
-    private ResultProcessor createSet(@Nullable ConfigurationSection data) {
-        return ProcessorUtils.processor(COMPONENT_NAME + "/set", (sourceItem, resultItem, player) ->
+    private ResultProcessor createSet(BehaviorContext context, @Nullable ConfigurationSection data) {
+        PdcEntry<?, ?>[] entries = data != null ? parseEntries(data) : new PdcEntry<?, ?>[0];
+        return context.processor((sourceItem, resultItem, player) ->
             resultItem.edit(resultMeta -> {
                 PersistentDataContainer resultPdc = resultMeta.getPersistentDataContainer();
-                for (NamespacedKey key : List.copyOf(resultPdc.getKeys())) {
-                    resultPdc.remove(key);
+                if (!resultPdc.isEmpty()) {
+                    for (NamespacedKey key : List.copyOf(resultPdc.getKeys())) {
+                        resultPdc.remove(key);
+                    }
                 }
-                if (data != null) {
-                    writeEntries(resultPdc, data);
-                }
+                writeEntries(resultPdc, entries);
             })
         );
     }
 
-    private void writeEntries(PersistentDataContainer pdc, ConfigurationSection data) {
+    private static PdcEntry<?, ?>[] parseEntries(ConfigurationSection data) {
+        List<PdcEntry<?, ?>> entries = new ArrayList<>();
         for (String keyStr : data.getKeys(false)) {
             NamespacedKey entryKey = NamespacedKey.fromString(keyStr);
             if (entryKey == null) continue;
             Object value = data.get(keyStr);
             if (value instanceof String s) {
-                pdc.set(entryKey, PersistentDataType.STRING, s);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.STRING, s));
             } else if (value instanceof Integer i) {
-                pdc.set(entryKey, PersistentDataType.INTEGER, i);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.INTEGER, i));
             } else if (value instanceof Long l) {
-                pdc.set(entryKey, PersistentDataType.LONG, l);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.LONG, l));
             } else if (value instanceof Double d) {
-                pdc.set(entryKey, PersistentDataType.DOUBLE, d);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.DOUBLE, d));
             } else if (value instanceof Float f) {
-                pdc.set(entryKey, PersistentDataType.FLOAT, f);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.FLOAT, f));
             } else if (value instanceof Byte b) {
-                pdc.set(entryKey, PersistentDataType.BYTE, b);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.BYTE, b));
             } else if (value instanceof Boolean b) {
-                pdc.set(entryKey, PersistentDataType.BOOLEAN, b);
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.BOOLEAN, b));
             } else {
-                pdc.set(entryKey, PersistentDataType.STRING, String.valueOf(value));
+                entries.add(new PdcEntry<>(entryKey, PersistentDataType.STRING, String.valueOf(value)));
             }
+        }
+        return entries.toArray(new PdcEntry<?, ?>[0]);
+    }
+
+    private static void writeEntries(PersistentDataContainer pdc, PdcEntry<?, ?>[] entries) {
+        for (int i = 0; i < entries.length; i++) {
+            entries[i].apply(pdc);
         }
     }
 
-    private ResultProcessor createMergeSource(@Nullable ConfigurationSection data) {
+    private ResultProcessor createMergeSource(BehaviorContext context, @Nullable ConfigurationSection data) {
         NamespacedKey key = parseKey(data);
         PersistentDataType<?, ?> type = parseType(data);
-        return ProcessorUtils.processorRequireSource(COMPONENT_NAME + "/merge_source", (sourceItem, resultItem, player) -> {
+        return context.requireSource((sourceItem, resultItem, player) -> {
             ItemMeta sourceMeta = sourceItem.meta();
-            resultItem.edit(resultMeta -> {
-                PersistentDataContainer sourcePdc = sourceMeta.getPersistentDataContainer();
-                PersistentDataContainer resultPdc = resultMeta.getPersistentDataContainer();
-                if (key != null && type != null) {
-                    if (!resultPdc.has(key, type) && sourcePdc.has(key, type)) {
-                        copyPdcValue(sourcePdc, resultPdc, key, type);
-                    }
+            if (sourceMeta == null) {
+                return;
+            }
+            PersistentDataContainer sourcePdc = sourceMeta.getPersistentDataContainer();
+            if (key != null && type != null) {
+                if (!sourcePdc.has(key, type)) {
                     return;
                 }
-                sourcePdc.getKeys().forEach(k -> {
-                    if (!resultPdc.has(k)) {
-                        copyKnownValue(sourcePdc, resultPdc, k);
+                resultItem.edit(resultMeta -> {
+                    PersistentDataContainer resultPdc = resultMeta.getPersistentDataContainer();
+                    if (!resultPdc.has(key, type)) {
+                        copyPdcValue(sourcePdc, resultPdc, key, type);
                     }
                 });
-            });
+                return;
+            }
+            if (sourcePdc.isEmpty()) {
+                return;
+            }
+            resultItem.edit(resultMeta -> sourcePdc.copyTo(resultMeta.getPersistentDataContainer(), false));
         });
     }
 
-    private ResultProcessor createRemove(@Nullable ConfigurationSection data) {
-        List<NamespacedKey> targets = parseRemoveTargets(data);
-        return ProcessorUtils.processor(COMPONENT_NAME + "/remove", (sourceItem, resultItem, player) ->
+    private ResultProcessor createRemove(BehaviorContext context, @Nullable ConfigurationSection data) {
+        NamespacedKey[] targets = parseRemoveTargets(data);
+        return context.processor((sourceItem, resultItem, player) ->
             resultItem.edit(resultMeta -> {
                 PersistentDataContainer resultPdc = resultMeta.getPersistentDataContainer();
+                if (resultPdc.isEmpty()) {
+                    return;
+                }
                 if (targets == null) {
                     for (NamespacedKey key : List.copyOf(resultPdc.getKeys())) {
                         resultPdc.remove(key);
                     }
                     return;
                 }
-                for (NamespacedKey key : targets) {
-                    resultPdc.remove(key);
+                for (int i = 0; i < targets.length; i++) {
+                    resultPdc.remove(targets[i]);
                 }
             })
         );
@@ -154,7 +200,7 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
     /**
      * @return null 表示没有写 data, 即清空全部
      */
-    private @Nullable List<NamespacedKey> parseRemoveTargets(@Nullable ConfigurationSection data) {
+    private @Nullable NamespacedKey[] parseRemoveTargets(@Nullable ConfigurationSection data) {
         if (data == null || data.getKeys(false).isEmpty()) {
             return null;
         }
@@ -178,7 +224,7 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
             }
             targets.add(key);
         }
-        return targets;
+        return targets.toArray(new NamespacedKey[0]);
     }
 
     @Nullable
@@ -203,9 +249,12 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
 
     private PersistentDataType<?, ?> parseDataType(String typeStr) {
         String upperTypeStr = typeStr.toUpperCase(Locale.ROOT);
-        Class<PersistentDataType> dataTypeClass = PersistentDataType.class;
+        PersistentDataType<?, ?> known = KNOWN_DATA_TYPES.get(upperTypeStr);
+        if (known != null) {
+            return known;
+        }
         try {
-            Field field = ReflectionHelper.getField(dataTypeClass, upperTypeStr);
+            Field field = ReflectionHelper.getField(PersistentDataType.class, upperTypeStr);
             if (field == null) {
                 CrypticLib.warn("Unknown PersistentDataType: " + typeStr);
                 return null;
@@ -221,37 +270,10 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
         }
     }
 
-    @SuppressWarnings("unchecked")
     private <T, Z> void copyPdcValue(PersistentDataContainer from, PersistentDataContainer to, NamespacedKey key, PersistentDataType<T, Z> type) {
         Z value = from.get(key, type);
         if (value != null) {
             to.set(key, type, value);
-        }
-    }
-
-    private void copyKnownValue(PersistentDataContainer from, PersistentDataContainer to, NamespacedKey key) {
-        if (from.has(key, PersistentDataType.STRING)) {
-            to.set(key, PersistentDataType.STRING, from.get(key, PersistentDataType.STRING));
-        } else if (from.has(key, PersistentDataType.INTEGER)) {
-            to.set(key, PersistentDataType.INTEGER, from.get(key, PersistentDataType.INTEGER));
-        } else if (from.has(key, PersistentDataType.LONG)) {
-            to.set(key, PersistentDataType.LONG, from.get(key, PersistentDataType.LONG));
-        } else if (from.has(key, PersistentDataType.DOUBLE)) {
-            to.set(key, PersistentDataType.DOUBLE, from.get(key, PersistentDataType.DOUBLE));
-        } else if (from.has(key, PersistentDataType.FLOAT)) {
-            to.set(key, PersistentDataType.FLOAT, from.get(key, PersistentDataType.FLOAT));
-        } else if (from.has(key, PersistentDataType.BYTE)) {
-            to.set(key, PersistentDataType.BYTE, from.get(key, PersistentDataType.BYTE));
-        } else if (from.has(key, PersistentDataType.BOOLEAN)) {
-            to.set(key, PersistentDataType.BOOLEAN, from.get(key, PersistentDataType.BOOLEAN));
-        } else if (from.has(key, PersistentDataType.BYTE_ARRAY)) {
-            to.set(key, PersistentDataType.BYTE_ARRAY, from.get(key, PersistentDataType.BYTE_ARRAY));
-        } else if (from.has(key, PersistentDataType.INTEGER_ARRAY)) {
-            to.set(key, PersistentDataType.INTEGER_ARRAY, from.get(key, PersistentDataType.INTEGER_ARRAY));
-        } else if (from.has(key, PersistentDataType.LONG_ARRAY)) {
-            to.set(key, PersistentDataType.LONG_ARRAY, from.get(key, PersistentDataType.LONG_ARRAY));
-        } else if (from.has(key, PersistentDataType.TAG_CONTAINER)) {
-            to.set(key, PersistentDataType.TAG_CONTAINER, from.get(key, PersistentDataType.TAG_CONTAINER));
         }
     }
 

@@ -6,11 +6,16 @@ import org.jetbrains.annotations.Nullable;
 public final class NamespacedItemIdStack {
 
     private @NotNull NamespacedItemId itemId;
-    private @NotNull Integer amount;
+    private int amount;
 
     public NamespacedItemIdStack(@NotNull NamespacedItemId itemId) {
         this.itemId = itemId;
         this.amount = 1;
+    }
+
+    public NamespacedItemIdStack(@NotNull NamespacedItemId itemId, int amount) {
+        this.itemId = itemId;
+        this.amount = amount;
     }
 
     public NamespacedItemIdStack(@NotNull NamespacedItemId itemId, @NotNull Integer amount) {
@@ -31,6 +36,15 @@ public final class NamespacedItemIdStack {
         return amount;
     }
 
+    public int rawAmount() {
+        return amount;
+    }
+
+    public NamespacedItemIdStack setAmount(int amount) {
+        this.amount = amount;
+        return this;
+    }
+
     public NamespacedItemIdStack setAmount(Integer amount) {
         this.amount = amount;
         return this;
@@ -41,11 +55,11 @@ public final class NamespacedItemIdStack {
         if (this == object) return true;
         if (!(object instanceof NamespacedItemIdStack that)) return false;
 
-        return itemId.equals(that.itemId) && amount.equals(that.amount);
+        return this.amount == that.amount && itemId.equals(that.itemId);
     }
 
     public boolean isSimilar(NamespacedItemIdStack that) {
-        if (this.equals(that)) return true;
+        if (this == that) return true;
         if (that == null) {
             return false;
         }
@@ -55,7 +69,7 @@ public final class NamespacedItemIdStack {
     @Override
     public int hashCode() {
         int result = itemId.hashCode();
-        result = 31 * result + amount.hashCode();
+        result = 31 * result + amount;
         return result;
     }
 
@@ -66,35 +80,42 @@ public final class NamespacedItemIdStack {
 
     @Nullable
     public static NamespacedItemIdStack fromString(String string) {
-        if (string == null) return null;
+        if (string == null || string.isEmpty()) return null;
         int lastSpaceIndex = string.lastIndexOf(' ');
         if (lastSpaceIndex == -1) {
             NamespacedItemId itemId = NamespacedItemId.fromString(string);
-            if (itemId != null) {
-                return new NamespacedItemIdStack(itemId);
-            } else {
+            return itemId != null ? new NamespacedItemIdStack(itemId) : null;
+        }
+        String amountStr = string.substring(lastSpaceIndex + 1).trim();
+        Integer parsedAmount = tryParseInt(amountStr);
+        if (parsedAmount != null) {
+            NamespacedItemId itemId = NamespacedItemId.fromString(string.substring(0, lastSpaceIndex));
+            return itemId != null ? new NamespacedItemIdStack(itemId, parsedAmount.intValue()) : null;
+        }
+        NamespacedItemId itemId = NamespacedItemId.fromString(string);
+        return itemId != null ? new NamespacedItemIdStack(itemId, 1) : null;
+    }
+
+    private static @Nullable Integer tryParseInt(String text) {
+        int len = text.length();
+        if (len == 0) {
+            return null;
+        }
+        int start = (text.charAt(0) == '-' || text.charAt(0) == '+') ? 1 : 0;
+        if (start == len) {
+            return null;
+        }
+        for (int i = start; i < len; i++) {
+            char c = text.charAt(i);
+            if (c < '0' || c > '9') {
                 return null;
             }
-        } else {
-            String itemIdStr = string.substring(0, lastSpaceIndex);
-            String amountStr = string.substring(lastSpaceIndex + 1).trim();
-            try {
-                int amount = Integer.parseInt(amountStr);
-                NamespacedItemId itemId = NamespacedItemId.fromString(itemIdStr);
-                if (itemId == null) {
-                    return null;
-                }
-                return new NamespacedItemIdStack(itemId, amount);
-            } catch (NumberFormatException e) {
-                int amount = 1;
-                NamespacedItemId itemId = NamespacedItemId.fromString(string);
-                if (itemId == null) {
-                    return null;
-                }
-                return new NamespacedItemIdStack(itemId, amount);
-            }
         }
-
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
 }

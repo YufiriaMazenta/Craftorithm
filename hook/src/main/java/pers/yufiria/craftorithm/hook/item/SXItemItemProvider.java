@@ -5,37 +5,28 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.item.ItemProvider;
-import pers.yufiria.craftorithm.item.NamespacedItemId;
+import pers.yufiria.craftorithm.item.AbstractItemProvider;
 
-public enum SXItemItemProvider implements ItemProvider {
+public final class SXItemItemProvider extends AbstractItemProvider {
 
-    INSTANCE;
+    public static final SXItemItemProvider INSTANCE = new SXItemItemProvider();
 
-    @Override
-    public @NotNull String namespace() {
-        return "sx_items";
+    private SXItemItemProvider() {
+        super("sx_items");
     }
 
     @Override
-    public @Nullable NamespacedItemId matchItemId(ItemStack itemStack) {
-        String itemKey = SXItem.getItemManager().getItemKey(itemStack);
-        if (itemKey == null) {
-            return null;
-        }
-        return NamespacedItemId.of(
-            namespace(),
-            itemKey
-        );
+    protected @Nullable String resolveRawItemId(@NotNull ItemStack itemStack) {
+        return SXItem.getItemManager().getItemKey(itemStack);
     }
 
     @Override
-    public @NotNull ItemStack matchItem(String itemId) {
+    public @Nullable ItemStack matchItem(String itemId) {
         return SXItem.getItemManager().getItem(itemId);
     }
 
     @Override
-    public @NotNull ItemStack matchItem(String itemId, @Nullable OfflinePlayer player) {
+    public @Nullable ItemStack matchItem(String itemId, @Nullable OfflinePlayer player) {
         return SXItem.getItemManager().getItem(itemId, player);
     }
 

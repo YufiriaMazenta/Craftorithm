@@ -61,9 +61,10 @@ public enum PacketEventsHook implements PluginHook, LifecycleTask {
 
     @Override
     public void unhook() {
-        EventManager eventManager = PacketEvents.getAPI().getEventManager();
         if (fakeResultPacketListenerCommon != null) {
+            EventManager eventManager = PacketEvents.getAPI().getEventManager();
             eventManager.unregisterListener((PacketListenerCommon) fakeResultPacketListenerCommon);
+            fakeResultPacketListenerCommon = null;
         }
     }
 }

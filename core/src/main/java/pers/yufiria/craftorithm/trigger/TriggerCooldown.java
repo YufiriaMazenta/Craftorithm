@@ -44,6 +44,9 @@ public enum TriggerCooldown {
      * 清理过期的冷却记录
      */
     public void cleanup() {
+        if (cooldownMap.isEmpty()) {
+            return;
+        }
         long now = System.currentTimeMillis();
         cooldownMap.entrySet().removeIf(entry -> entry.getValue() < now);
     }
@@ -52,6 +55,9 @@ public enum TriggerCooldown {
      * 清理指定玩家的冷却记录（全局冷却不清理）
      */
     public void cleanupPlayer(UUID playerUniqueId) {
+        if (cooldownMap.isEmpty()) {
+            return;
+        }
         cooldownMap.keySet().removeIf(key -> playerUniqueId.equals(key.player()));
     }
 

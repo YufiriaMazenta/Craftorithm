@@ -13,6 +13,7 @@ import crypticlib.util.BukkitConfigHelper;
 import crypticlib.util.InventoryViewHelper;
 import crypticlib.util.ItemHelper;
 import crypticlib.util.Lazy;
+import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -90,11 +91,45 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
     //熔炉(含高炉、烟熏炉)容器的燃料槽序号
     private static final int FUEL_SLOT = 1;
 
+    private static final int MATERIAL_COUNT = Material.values().length;
+    private static final FuelSnapshot EMPTY_SNAPSHOT = new FuelSnapshot(new int[MATERIAL_COUNT], false, true);
+
+    private record FuelSnapshot(int[] vanillaBurnTimes, boolean hasCustomNamespaceFuels, boolean empty) {
+    }
+
     //重载在异步线程进行, 而该表会被主线程的燃料事件读取, 因此使用并发表并提供不可修改视图
     private final Map<NamespacedItemId, Integer> fuels = new ConcurrentHashMap<>();
     private final Lazy<Map<NamespacedItemId, Integer>> lazyFuelsView = Lazy.of(() -> Collections.unmodifiableMap(fuels));
+    private volatile FuelSnapshot fuelSnapshot = new FuelSnapshot(new int[Material.values().length], false, true);
     private volatile BukkitConfigWrapper config;
     private final Object fuelConfigAccessLock = new Object();
+
+    private void rebuildFuelSnapshot() {
+        if (fuels.isEmpty()) {
+            fuelSnapshot = EMPTY_SNAPSHOT;
+            return;
+        }
+        int[] vanillaBurnTimes = new int[MATERIAL_COUNT];
+        boolean hasCustom = false;
+        for (Map.Entry<NamespacedItemId, Integer> entry : fuels.entrySet()) {
+            NamespacedItemId id = entry.getKey();
+            Integer burnTime = entry.getValue();
+            if (burnTime == null || burnTime <= 0) {
+                continue;
+            }
+            if (id.isVanillaItem()) {
+                Material mat = id.vanillaMaterial();
+                if (mat != null) {
+                    vanillaBurnTimes[mat.ordinal()] = burnTime;
+                } else {
+                    hasCustom = true;
+                }
+            } else {
+                hasCustom = true;
+            }
+        }
+        fuelSnapshot = new FuelSnapshot(vanillaBurnTimes, hasCustom, false);
+    }
 
     /**
      * 配置包装器。延迟创建, 保证任一生命周期阶段调用都不会拿到 null
@@ -124,7 +159,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
      * 物品是否为自定义燃料
      */
     public boolean isCustomFuel(ItemStack item) {
-        if (fuels.isEmpty()) {
+        if (fuelSnapshot.empty()) {
             return false;
         }
         Integer burnTime = matchBurnTime(item);
@@ -135,16 +170,20 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
      * 取物品对应的燃烧时间, 不是自定义燃料时返回 null
      */
     public @Nullable Integer matchBurnTime(ItemStack item) {
-        if (fuels.isEmpty()) {
+        FuelSnapshot snap = fuelSnapshot;
+        if (snap.empty() || ItemHelper.isAir(item)) {
             return null;
         }
-        if (ItemHelper.isAir(item)) {
+        int ordinal = item.getType().ordinal();
+        if (!item.hasItemMeta()) {
+            int burnTime = snap.vanillaBurnTimes()[ordinal];
+            return burnTime > 0 ? burnTime : null;
+        }
+        if (!snap.hasCustomNamespaceFuels() && snap.vanillaBurnTimes()[ordinal] == 0) {
             return null;
         }
-        NamespacedItemId itemId = ItemManager.INSTANCE.matchItemIdOrVanilla(item, true)
-            .map(NamespacedItemIdStack::itemId)
-            .orElse(null);
-        return fuels.get(itemId);
+        NamespacedItemId itemId = ItemManager.INSTANCE.matchItemIdOrVanillaRaw(item);
+        return itemId != null ? fuels.get(itemId) : null;
     }
 
     /**
@@ -163,6 +202,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
         if (fuels.putIfAbsent(itemId, burnTime) != null) {
             return false;
         }
+        rebuildFuelSnapshot();
         CrypticLibBukkit.scheduler().async().submit(() -> updateFuelEntries(entries -> {
             entries.removeIf(entry -> itemId.toString().equals(entry.get(ITEM_KEY)));
             Map<String, Object> fuel = new LinkedHashMap<>();
@@ -182,6 +222,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
         if (itemId == null || fuels.remove(itemId) == null) {
             return false;
         }
+        rebuildFuelSnapshot();
         CrypticLibBukkit.scheduler().async().submit(() -> updateFuelEntries(entries ->
             entries.removeIf(entry -> itemId.toString().equals(entry.get(ITEM_KEY)))
         ));
@@ -223,6 +264,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
         }
         fuels.clear();
         fuels.putAll(loaded);
+        rebuildFuelSnapshot();
     }
 
     /**
@@ -314,7 +356,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void putFuelOnClick(InventoryClickEvent event) {
-        if (event.isCancelled())
+        if (fuelSnapshot.empty() || event.isCancelled())
             return;
         Inventory topInventory = InventoryViewHelper.getTopInventory(event);
         if (!(topInventory instanceof FurnaceInventory furnaceInventory))
@@ -448,7 +490,7 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void setFuelBurnTime(FurnaceBurnEvent event) {
-        if (event.isCancelled())
+        if (fuelSnapshot.empty() || event.isCancelled())
             return;
         ItemStack fuel = event.getFuel();
         Integer time = matchBurnTime(fuel);
@@ -462,7 +504,10 @@ public enum CustomFuelManager implements Listener, LifecycleTask {
         switch (lifeCycle) {
             case ACTIVE -> config();
             case RELOAD -> reload();
-            case DISABLE -> fuels.clear();
+            case DISABLE -> {
+                fuels.clear();
+                fuelSnapshot = EMPTY_SNAPSHOT;
+            }
             default -> {
             }
         }

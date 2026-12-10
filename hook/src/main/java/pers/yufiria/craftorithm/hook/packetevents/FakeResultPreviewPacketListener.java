@@ -21,6 +21,11 @@ public enum FakeResultPreviewPacketListener implements PacketListener {
 
     @Override
     public void onPacketSend(PacketSendEvent event) {
+        var packetType = event.getPacketType();
+        if (packetType != PacketType.Play.Server.SET_SLOT && packetType != PacketType.Play.Server.WINDOW_ITEMS) {
+            return;
+        }
+
         User user = event.getUser();
         UUID uuid = user.getUUID();
         if (uuid == null) {
@@ -35,30 +40,27 @@ public enum FakeResultPreviewPacketListener implements PacketListener {
         FakeResultDataHandler.CacheRecipeData cacheRecipeData = preparingRecipeOpt.get();
         NamespacedKey recipeKey = cacheRecipeData.recipeKey();
 
-        final Optional<ItemStack> fakeResultOpt = FakeResultDataHandler.INSTANCE.getRecipeFakeResult(recipeKey);
-        fakeResultOpt.ifPresent(fakeResult -> {
-            switch (event.getPacketType()) {
-                case PacketType.Play.Server.SET_SLOT -> {
-                    WrapperPlayServerSetSlot packet = new WrapperPlayServerSetSlot(event);
-                    if (packet.getSlot() != cacheRecipeData.resultSlot()) {
-                        return;
-                    }
-                    packet.setItem(SpigotConversionUtil.fromBukkitItemStack(fakeResult));
-                }
-                case PacketType.Play.Server.WINDOW_ITEMS -> {
-                    WrapperPlayServerWindowItems packet = new WrapperPlayServerWindowItems(event);
-                    List<com.github.retrooper.packetevents.protocol.item.ItemStack> items = packet.getItems();
-                    if (!items.isEmpty()) {
-                        items.set(cacheRecipeData.resultSlot(), SpigotConversionUtil.fromBukkitItemStack(fakeResult));
-                        packet.setItems(items);
-                    }
-                }
-                default -> {
-                    return;
-                }
+        Optional<ItemStack> fakeResultOpt = FakeResultDataHandler.INSTANCE.getRecipeFakeResult(recipeKey);
+        if (fakeResultOpt.isEmpty()) {
+            return;
+        }
+        ItemStack fakeResult = fakeResultOpt.get();
+        int resultSlot = cacheRecipeData.resultSlot();
+        if (packetType == PacketType.Play.Server.SET_SLOT) {
+            WrapperPlayServerSetSlot packet = new WrapperPlayServerSetSlot(event);
+            if (packet.getSlot() != resultSlot) {
+                return;
             }
-            event.markForReEncode(true);
-        });
-
+            packet.setItem(SpigotConversionUtil.fromBukkitItemStack(fakeResult));
+        } else {
+            WrapperPlayServerWindowItems packet = new WrapperPlayServerWindowItems(event);
+            List<com.github.retrooper.packetevents.protocol.item.ItemStack> items = packet.getItems();
+            if (resultSlot < 0 || resultSlot >= items.size()) {
+                return;
+            }
+            items.set(resultSlot, SpigotConversionUtil.fromBukkitItemStack(fakeResult));
+            packet.setItems(items);
+        }
+        event.markForReEncode(true);
     }
 }
