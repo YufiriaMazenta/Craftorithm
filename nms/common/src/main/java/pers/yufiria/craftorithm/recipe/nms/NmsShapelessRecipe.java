@@ -7,15 +7,13 @@ import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.nms.input.BukkitCraftingInput;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
-import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 无序配方的通用接口
  * <p>
- * 各版本的配方类只需实现 {@link NmsCraftingRecipe#toBukkitCraftingInput}
+ * 版本实现直接调用 {@link #matchesNms(Object, World)}，先做 O(1) 数量与世界条件快筛，再按需镜像非空槽位并后置 canCraft
  */
 public interface NmsShapelessRecipe<NmsInput> extends NmsCraftingRecipe<NmsInput> {
 
@@ -24,29 +22,84 @@ public interface NmsShapelessRecipe<NmsInput> extends NmsCraftingRecipe<NmsInput
      */
     List<RecipeChoice> customIngredients();
 
-    @Override
-    default boolean matches(BukkitCraftingInput craftingInput, World world) {
+    /**
+     * 无序配方热路径入口：直接基于 NMS 输入做数量快筛与非空槽位镜像
+     */
+    default boolean matchesNms(NmsInput input, World world) {
+        List<RecipeChoice> ingredients = customIngredients();
+        int required = ingredients.size();
+        if (inputIngredientCount(input) != required) {
+            return false;
+        }
         if (!WorldConditionHandler.INSTANCE.canRecipeUse(recipeKey(), world)) {
             return false;
         }
-        List<ItemStack> bukkitInputItems = craftingInput.items();
-        List<RecipeChoice> ingredients = customIngredients();
-        List<ItemStack> inputItems = new ArrayList<>(bukkitInputItems.size());
-        for (ItemStack inputItem : bukkitInputItems) {
-            if (!ItemHelper.isAir(inputItem)) {
-                inputItems.add(inputItem);
+        if (required == 0) {
+            return true;
+        }
+        int size = inputSize(input);
+        if (required == 1) {
+            for (int slot = 0; slot < size; slot++) {
+                if (!isInputSlotEmpty(input, slot)) {
+                    ItemStack single = mirrorInputSlot(input, slot);
+                    return ingredients.get(0).test(single)
+                        && ItemManager.INSTANCE.canCraft(new ItemStack[]{single}, recipeKey());
+                }
+            }
+            return false;
+        }
+
+        ItemStack[] nonEmptyItems = new ItemStack[required];
+        int filled = 0;
+        for (int slot = 0; slot < size; slot++) {
+            if (!isInputSlotEmpty(input, slot)) {
+                if (filled >= required) {
+                    return false;
+                }
+                nonEmptyItems[filled++] = mirrorInputSlot(input, slot);
             }
         }
-        if (inputItems.size() != ingredients.size()) {
+        if (filled != required) {
             return false;
         }
-        if (!ItemManager.INSTANCE.canCraft(inputItems, recipeKey())) {
+        if (!NmsRecipeMatchUtils.matchShapeless(nonEmptyItems, ingredients)) {
             return false;
         }
-        if (inputItems.size() == 1) {
-            return ingredients.getFirst().test(inputItems.getFirst());
+        return ItemManager.INSTANCE.canCraft(nonEmptyItems, recipeKey());
+    }
+
+    @Override
+    default boolean matches(BukkitCraftingInput craftingInput, World world) {
+        List<RecipeChoice> ingredients = customIngredients();
+        int required = ingredients.size();
+        if (craftingInput.ingredientCount() != required) {
+            return false;
         }
-        return IngredientUtils.matchItemsToChoices(inputItems, ingredients);
+        if (!WorldConditionHandler.INSTANCE.canRecipeUse(recipeKey(), world)) {
+            return false;
+        }
+        if (required == 0) {
+            return true;
+        }
+        List<ItemStack> bukkitInputItems = craftingInput.items();
+        ItemStack[] inputItems = new ItemStack[required];
+        int filled = 0;
+        for (int i = 0, size = bukkitInputItems.size(); i < size; i++) {
+            ItemStack item = bukkitInputItems.get(i);
+            if (!ItemHelper.isAir(item)) {
+                if (filled >= required) {
+                    return false;
+                }
+                inputItems[filled++] = item;
+            }
+        }
+        if (filled != required) {
+            return false;
+        }
+        if (!NmsRecipeMatchUtils.matchShapeless(inputItems, ingredients)) {
+            return false;
+        }
+        return ItemManager.INSTANCE.canCraft(inputItems, recipeKey());
     }
 
 }

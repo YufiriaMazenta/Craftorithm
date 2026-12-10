@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.recipe.nms.paper;
 
-import com.google.common.collect.Maps;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.*;
@@ -13,13 +12,10 @@ import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.CustomShapedRecipePattern;
 import pers.yufiria.craftorithm.recipe.nms.NmsShapedRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitCraftingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import pers.yufiria.craftorithm.recipe.nms.NmsRecipeMatchUtils;
 
 public final class ShapedRecipe12109 extends ShapedRecipe implements NmsShapedRecipe<CraftingInput> {
 
@@ -53,21 +49,38 @@ public final class ShapedRecipe12109 extends ShapedRecipe implements NmsShapedRe
     }
 
     @Override
-    public BukkitCraftingInput toBukkitCraftingInput(CraftingInput craftingInput) {
-        int width = craftingInput.width();
-        int height = craftingInput.height();
-        List<org.bukkit.inventory.ItemStack> items = new ArrayList<>(width * height);
-        for (int row = 0; row < height; row++) {
-            for (int column = 0; column < width; column++) {
-                items.add(CraftItemStack.asCraftMirror(craftingInput.getItem(column, row)));
-            }
-        }
-        return new BukkitCraftingInput(items, width, height, craftingInput.ingredientCount());
+    public int inputWidth(CraftingInput craftingInput) {
+        return craftingInput.width();
+    }
+
+    @Override
+    public int inputHeight(CraftingInput craftingInput) {
+        return craftingInput.height();
+    }
+
+    @Override
+    public int inputSize(CraftingInput craftingInput) {
+        return craftingInput.size();
+    }
+
+    @Override
+    public int inputIngredientCount(CraftingInput craftingInput) {
+        return craftingInput.ingredientCount();
+    }
+
+    @Override
+    public boolean isInputSlotEmpty(CraftingInput craftingInput, int slot) {
+        return craftingInput.getItem(slot).isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorInputSlot(CraftingInput craftingInput, int slot) {
+        return CraftItemStack.asCraftMirror(craftingInput.getItem(slot));
     }
 
     @Override
     public boolean matches(CraftingInput input, Level level) {
-        return matches(toBukkitCraftingInput(input), level.getWorld());
+        return matchesSince1_21(input, level.getWorld());
     }
 
     @Override
@@ -81,10 +94,9 @@ public final class ShapedRecipe12109 extends ShapedRecipe implements NmsShapedRe
         CraftShapedRecipe craftRecipe = CraftShapedRecipe.fromBukkitRecipe(shapedRecipe);
         Map<Character, RecipeChoice> bukkitIngredients = craftRecipe.getChoiceMap();
         String[] shape = CustomShapedRecipePattern.replaceUndefinedIngredients(craftRecipe.getShape(), bukkitIngredients);
-        bukkitIngredients.values().removeIf(Objects::isNull);
-        Map<Character, Ingredient> nmsIngredients = Maps.transformValues(bukkitIngredients, (recipeChoice) -> craftRecipe.toNMS(IngredientUtils.getBukkitChoice(recipeChoice), false));
+        Map<Character, Ingredient> nmsIngredients = NmsRecipeMatchUtils.buildNmsIngredientMap(bukkitIngredients, (recipeChoice) -> craftRecipe.toNMS(IngredientUtils.getBukkitChoice(recipeChoice), false));
         ShapedRecipePattern pattern = ShapedRecipePattern.of(nmsIngredients, shape);
-        CustomShapedRecipePattern customPattern = CustomShapedRecipePattern.fromBukkitRecipe(shapedRecipe);
+        CustomShapedRecipePattern customPattern = CustomShapedRecipePattern.fromShapeAndChoices(shape, bukkitIngredients);
         ShapedRecipe nmsRecipe = new ShapedRecipe12109(recipeKey, craftRecipe.getGroup(), CraftRecipe.getCategory(craftRecipe.getCategory()), pattern, CraftItemStack.asNMSCopy(shapedRecipe.getResult()), customPattern);
         return new RecipeHolder<>(CraftRecipe.toMinecraft(recipeKey), nmsRecipe);
     }

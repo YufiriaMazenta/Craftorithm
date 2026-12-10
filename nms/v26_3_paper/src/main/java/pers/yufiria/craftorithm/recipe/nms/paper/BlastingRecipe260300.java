@@ -16,7 +16,7 @@ import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsSingleItemRecipe;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class BlastingRecipe260300 extends BlastingRecipe implements NmsSingleItemRecipe {
+public class BlastingRecipe260300 extends BlastingRecipe implements NmsSingleItemRecipe<net.minecraft.world.item.ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -39,8 +39,18 @@ public class BlastingRecipe260300 extends BlastingRecipe implements NmsSingleIte
     }
 
     @Override
+    public boolean isItemEmpty(net.minecraft.world.item.ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public ItemStack mirrorItem(net.minecraft.world.item.ItemStack item) {
+        return CraftItemStack.asBukkitMirror(item);
+    }
+
+    @Override
     public boolean matches(SingleRecipeInput input, Level level) {
-        return matches(CraftItemStack.asBukkitMirror(input.item()), level.getWorld());
+        return matchesNms(input.item(), level.getWorld());
     }
 
     @Override
@@ -55,11 +65,10 @@ public class BlastingRecipe260300 extends BlastingRecipe implements NmsSingleIte
     }
 
     public static RecipeHolder<BlastingRecipe> fromBukkit(NamespacedKey recipeKey, org.bukkit.inventory.BlastingRecipe bukkitRecipe) {
-        CraftBlastingRecipe craftBlastingRecipe = CraftBlastingRecipe.fromBukkitRecipe(bukkitRecipe);
         RecipeChoice recipeChoice = bukkitRecipe.getInputChoice();
         ItemStackTemplate resultTemplate = ItemStackTemplate.fromNonEmptyStack(CraftItemStack.asNMSCopy(bukkitRecipe.getResult()));
         net.minecraft.world.item.crafting.Recipe.CommonInfo commonInfo = new net.minecraft.world.item.crafting.Recipe.CommonInfo(true);
-        AbstractCookingRecipe.CookingBookInfo bookInfo = new AbstractCookingRecipe.CookingBookInfo(CraftRecipe.getCategory(craftBlastingRecipe.getCategory()), craftBlastingRecipe.getGroup());
+        AbstractCookingRecipe.CookingBookInfo bookInfo = new AbstractCookingRecipe.CookingBookInfo(CraftRecipe.getCategory(bukkitRecipe.getCategory()), bukkitRecipe.getGroup());
         return new RecipeHolder<>(
             CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey),
             new BlastingRecipe260300(

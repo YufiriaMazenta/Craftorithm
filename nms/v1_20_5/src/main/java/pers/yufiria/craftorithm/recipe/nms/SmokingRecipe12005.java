@@ -17,7 +17,7 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.SmokingRecipe;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class SmokingRecipe12005 extends RecipeSmoking implements NmsSingleItemRecipe {
+public class SmokingRecipe12005 extends RecipeSmoking implements NmsSingleItemRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -40,8 +40,18 @@ public class SmokingRecipe12005 extends RecipeSmoking implements NmsSingleItemRe
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.e();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public boolean a(IInventory input, World world) {
-        return matches(CraftItemStack.asCraftMirror(input.a(0)), world.getWorld());
+        return matchesNms(input.a(0), world.getWorld());
     }
 
     @Override

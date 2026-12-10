@@ -16,7 +16,7 @@ import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class CampfireRecipe12001 extends RecipeCampfire implements NmsSingleItemRecipe {
+public class CampfireRecipe12001 extends RecipeCampfire implements NmsSingleItemRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -50,8 +50,18 @@ public class CampfireRecipe12001 extends RecipeCampfire implements NmsSingleItem
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.b();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public boolean a(IInventory input, World world) {
-        return matches(CraftItemStack.asCraftMirror(input.a(0)), world.getWorld());
+        return matchesNms(input.a(0), world.getWorld());
     }
 
     @Override

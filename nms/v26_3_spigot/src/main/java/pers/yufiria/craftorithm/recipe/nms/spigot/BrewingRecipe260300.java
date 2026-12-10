@@ -12,19 +12,18 @@ import org.bukkit.inventory.RecipeChoice;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsBrewingRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitBrewingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
 import java.util.Optional;
 
-public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingRecipe {
+public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice bukkitInput, bukkitReagent;
     private final CachedBukkitRecipe cachedBukkitRecipe = new CachedBukkitRecipe();
-    static CraftRecipe toolCraftRecipe = new CraftRecipe() {
+    private static final CraftRecipe TOOL_CRAFT_RECIPE = new CraftRecipe() {
         @Override
-        public org.bukkit.inventory.@NotNull ItemStack getResult() {
+        public @NotNull org.bukkit.inventory.ItemStack getResult() {
             return null;
         }
 
@@ -63,6 +62,16 @@ public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingReci
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public Recipe toBukkitRecipe(NamespacedKey namespacedKey) {
         return cachedBukkitRecipe.get(() -> {
             org.bukkit.inventory.ItemStack result = CraftItemStack.asCraftMirror(this.getOutput());
@@ -77,10 +86,7 @@ public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingReci
 
     @Override
     public boolean matches(BrewingInput brewingInput, Level level) {
-        return matches(new BukkitBrewingInput(
-            CraftItemStack.asCraftMirror(brewingInput.input()),
-            CraftItemStack.asCraftMirror(brewingInput.reagent())
-        ), level.getWorld());
+        return matchesNms(brewingInput.input(), brewingInput.reagent(), level.getWorld());
     }
 
     @Override
@@ -94,12 +100,12 @@ public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingReci
         return new RecipeHolder<>(CraftRecipe.toMinecraft(recipeKey), new BrewingRecipe260300(
             recipeKey,
             new PotionIngredient(
-                toolCraftRecipe.toNMS(IngredientUtils.getBukkitChoice(bukkitRecipe.input()), false),
+                TOOL_CRAFT_RECIPE.toNMS(IngredientUtils.getBukkitChoice(bukkitRecipe.input()), false),
                 Optional.empty()
             ),
             bukkitRecipe.input(),
             new PotionIngredient(
-                toolCraftRecipe.toNMS(IngredientUtils.getBukkitChoice(bukkitRecipe.ingredient()), false),
+                TOOL_CRAFT_RECIPE.toNMS(IngredientUtils.getBukkitChoice(bukkitRecipe.ingredient()), false),
                 Optional.empty()
             ),
             bukkitRecipe.ingredient(),

@@ -14,19 +14,16 @@ import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsSmithingRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitSmithingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.List;
-import java.util.Optional;
+import org.jetbrains.annotations.Nullable;
 
-public class SmithingTrimRecipe260100 extends SmithingTrimRecipe implements NmsSmithingRecipe {
+public class SmithingTrimRecipe260100 extends SmithingTrimRecipe implements NmsSmithingRecipe<net.minecraft.world.item.ItemStack> {
 
     private final NamespacedKey recipeKey;
-    private final RecipeChoice template, addition;
-    private final RecipeChoice base;
+    private final @Nullable RecipeChoice template, addition;
+    private final @Nullable RecipeChoice base;
     private final Holder<TrimPattern> trimPattern;
-    private PlacementInfo placementInfo;
     private final CachedBukkitRecipe cachedBukkitRecipe = new CachedBukkitRecipe();
 
     SmithingTrimRecipe260100(NamespacedKey recipeKey, Recipe.CommonInfo commonInfo, Ingredient nmsTemplate, RecipeChoice template, Ingredient nmsBase, RecipeChoice base, Ingredient nmsAddition, RecipeChoice addition, Holder<TrimPattern> trimPattern) {
@@ -45,37 +42,37 @@ public class SmithingTrimRecipe260100 extends SmithingTrimRecipe implements NmsS
 
     @Override
     public PlacementInfo placementInfo() {
-        if (placementInfo == null) {
-            placementInfo = PlacementInfo.createFromOptionals(List.of(Optional.empty()));
-        }
-        return placementInfo;
+        return PlacementInfo.NOT_PLACEABLE;
     }
 
     @Override
-    public Optional<RecipeChoice> templateChoice() {
-        return Optional.ofNullable(template);
+    public @Nullable RecipeChoice templateChoice() {
+        return template;
     }
 
     @Override
-    public Optional<RecipeChoice> baseChoice() {
-        return Optional.ofNullable(base);
+    public @Nullable RecipeChoice baseChoice() {
+        return base;
     }
 
     @Override
-    public Optional<RecipeChoice> additionChoice() {
-        return Optional.ofNullable(addition);
+    public @Nullable RecipeChoice additionChoice() {
+        return addition;
+    }
+
+    @Override
+    public boolean isItemEmpty(net.minecraft.world.item.ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(net.minecraft.world.item.ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
     }
 
     @Override
     public boolean matches(SmithingRecipeInput smithingInput, Level level) {
-        return matches(
-            new BukkitSmithingInput(
-                CraftItemStack.asCraftMirror(smithingInput.template()),
-                CraftItemStack.asCraftMirror(smithingInput.base()),
-                CraftItemStack.asCraftMirror(smithingInput.addition())
-            ),
-            level.getWorld()
-        );
+        return matchesNms(smithingInput.template(), smithingInput.base(), smithingInput.addition(), level.getWorld());
     }
 
     @Override
@@ -84,18 +81,17 @@ public class SmithingTrimRecipe260100 extends SmithingTrimRecipe implements NmsS
     }
 
     public static RecipeHolder<SmithingTrimRecipe> fromBukkit(NamespacedKey recipeKey, org.bukkit.inventory.SmithingTrimRecipe bukkitRecipe) {
-        CraftSmithingTrimRecipe craftRecipe = CraftSmithingTrimRecipe.fromBukkitRecipe(bukkitRecipe);
         Recipe.CommonInfo commonInfo = new Recipe.CommonInfo(true);
         return new RecipeHolder<>(
             CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey),
             new SmithingTrimRecipe260100(
                 recipeKey,
                 commonInfo,
-                CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(craftRecipe.getTemplate()), false),
+                CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(bukkitRecipe.getTemplate()), false),
                 bukkitRecipe.getTemplate(),
-                CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(craftRecipe.getBase()), false),
+                CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(bukkitRecipe.getBase()), false),
                 bukkitRecipe.getBase(),
-                CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(craftRecipe.getAddition()), false),
+                CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(bukkitRecipe.getAddition()), false),
                 bukkitRecipe.getAddition(),
                 CraftTrimPattern.bukkitToMinecraftHolder(bukkitRecipe.getTrimPattern())
             )

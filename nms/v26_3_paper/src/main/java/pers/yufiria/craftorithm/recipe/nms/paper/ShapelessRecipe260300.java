@@ -13,7 +13,6 @@ import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsShapelessRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitCraftingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
 import java.util.ArrayList;
@@ -44,18 +43,38 @@ public class ShapelessRecipe260300 extends ShapelessRecipe implements NmsShapele
     }
 
     @Override
-    public BukkitCraftingInput toBukkitCraftingInput(CraftingInput craftinginput) {
-        List<net.minecraft.world.item.ItemStack> nmsItems = craftinginput.items();
-        List<org.bukkit.inventory.ItemStack> items = new ArrayList<>(nmsItems.size());
-        for (net.minecraft.world.item.ItemStack nmsItem : nmsItems) {
-            items.add(CraftItemStack.asBukkitMirror(nmsItem));
-        }
-        return new BukkitCraftingInput(items, craftinginput.width(), craftinginput.height(), craftinginput.ingredientCount());
+    public int inputWidth(CraftingInput craftingInput) {
+        return craftingInput.width();
+    }
+
+    @Override
+    public int inputHeight(CraftingInput craftingInput) {
+        return craftingInput.height();
+    }
+
+    @Override
+    public int inputSize(CraftingInput craftingInput) {
+        return craftingInput.size();
+    }
+
+    @Override
+    public int inputIngredientCount(CraftingInput craftingInput) {
+        return craftingInput.ingredientCount();
+    }
+
+    @Override
+    public boolean isInputSlotEmpty(CraftingInput craftingInput, int slot) {
+        return craftingInput.getItem(slot).isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorInputSlot(CraftingInput craftingInput, int slot) {
+        return CraftItemStack.asBukkitMirror(craftingInput.getItem(slot));
     }
 
     @Override
     public boolean matches(CraftingInput craftinginput, Level level) {
-        return matches(toBukkitCraftingInput(craftinginput), level.getWorld());
+        return matchesNms(craftinginput, level.getWorld());
     }
 
     @Override
@@ -80,15 +99,14 @@ public class ShapelessRecipe260300 extends ShapelessRecipe implements NmsShapele
     }
 
     public static RecipeHolder<ShapelessRecipe> fromBukkit(NamespacedKey recipeKey, org.bukkit.inventory.ShapelessRecipe shapelessRecipe) {
-        CraftShapelessRecipe craftRecipe = CraftShapelessRecipe.fromBukkitRecipe(shapelessRecipe);
-        List<RecipeChoice> bukkitIngredients = craftRecipe.getChoiceList();
+        List<RecipeChoice> bukkitIngredients = shapelessRecipe.getChoiceList();
         List<Ingredient> nmsIngredients = new ArrayList<>(bukkitIngredients.size());
         for (RecipeChoice recipeChoice : bukkitIngredients) {
             nmsIngredients.add(CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(recipeChoice), true));
         }
-        ItemStackTemplate resultTemplate = ItemStackTemplate.fromNonEmptyStack(CraftItemStack.asNMSCopy(craftRecipe.getResult()));
+        ItemStackTemplate resultTemplate = ItemStackTemplate.fromNonEmptyStack(CraftItemStack.asNMSCopy(shapelessRecipe.getResult()));
         Recipe.CommonInfo commonInfo = new Recipe.CommonInfo(true);
-        CraftingRecipe.CraftingBookInfo bookInfo = new CraftingRecipe.CraftingBookInfo(CraftRecipe.getCategory(craftRecipe.getCategory()), craftRecipe.getGroup());
+        CraftingRecipe.CraftingBookInfo bookInfo = new CraftingRecipe.CraftingBookInfo(CraftRecipe.getCategory(shapelessRecipe.getCategory()), shapelessRecipe.getGroup());
         ShapelessRecipe nmsRecipe = new ShapelessRecipe260300(recipeKey, commonInfo, bookInfo, resultTemplate, nmsIngredients, bukkitIngredients);
         return new RecipeHolder<>(CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey), nmsRecipe);
     }

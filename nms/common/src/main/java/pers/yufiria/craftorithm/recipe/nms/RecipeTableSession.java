@@ -4,7 +4,6 @@ import crypticlib.CrypticLib;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -65,10 +64,10 @@ public final class RecipeTableSession<T> {
     private Set<Object> removed;
 
     /**
-     * @param order     新增条目的位置
-     * @param keyOf     取配方 id, 用于去重
+     * @param order       新增条目的位置
+     * @param keyOf       取配方 id, 用于去重
      * @param snapshotter 读取服务端当前的完整配方表
-     * @param publisher 用给定的完整列表重建配方表并替换引用
+     * @param publisher   用给定的完整列表重建配方表并替换引用
      */
     public RecipeTableSession(Order order, Function<T, Object> keyOf,
                               Supplier<? extends Collection<T>> snapshotter,
@@ -98,19 +97,27 @@ public final class RecipeTableSession<T> {
     }
 
     /**
-     * 结束一轮更新会话, 最外层结束时发布本轮累积的改动
+     * 结束一轮更新会话, 最外层结束时仅在有实际变更时发布本轮累积的改动
      */
     public void end() {
         synchronized (lock) {
             if (depth == 0 || --depth > 0) {
                 return;
             }
-            List<T> table = assemble(snapshot());
-            startKeys = null;
-            added = null;
-            removed = null;
-            UPDATING.compareAndSet(this, null);
-            publisher.accept(table);
+            List<T> table = null;
+            try {
+                if (!added.isEmpty() || !removed.isEmpty()) {
+                    table = assemble(snapshot());
+                }
+            } finally {
+                startKeys = null;
+                added = null;
+                removed = null;
+                UPDATING.compareAndSet(this, null);
+            }
+            if (table != null) {
+                publisher.accept(table);
+            }
         }
     }
 
@@ -128,20 +135,19 @@ public final class RecipeTableSession<T> {
             }
             warnIfUpdatingElsewhere();
             LinkedHashMap<Object, T> table = snapshot();
-            if (table.containsKey(key)) {
+            if (table.remove(key) != null) {
                 warnOverride(key);
             }
-            //同 id 的旧条目要先摘掉: 追加时它会留在原位, 插入时又会盖掉新值
-            table.remove(key);
+            List<T> next;
             if (order == Order.APPEND) {
                 table.put(key, value);
+                next = new ArrayList<>(table.values());
             } else {
-                LinkedHashMap<Object, T> reordered = new LinkedHashMap<>(Math.max(16, table.size() * 2));
-                reordered.put(key, value);
-                reordered.putAll(table);
-                table = reordered;
+                next = new ArrayList<>(table.size() + 1);
+                next.add(value);
+                next.addAll(table.values());
             }
-            publisher.accept(new ArrayList<>(table.values()));
+            publisher.accept(next);
         }
     }
 
@@ -211,7 +217,7 @@ public final class RecipeTableSession<T> {
 
     private Set<Object> keySet() {
         Collection<T> values = snapshotter.get();
-        Set<Object> keys = new HashSet<>(Math.max(16, values.size() * 2));
+        Set<Object> keys = HashSet.newHashSet(values.size());
         for (T value : values) {
             keys.add(keyOf.apply(value));
         }
@@ -220,7 +226,7 @@ public final class RecipeTableSession<T> {
 
     private LinkedHashMap<Object, T> snapshot() {
         Collection<T> values = snapshotter.get();
-        LinkedHashMap<Object, T> table = new LinkedHashMap<>(Math.max(16, values.size() * 2));
+        LinkedHashMap<Object, T> table = LinkedHashMap.newLinkedHashMap(values.size());
         for (T value : values) {
             table.put(keyOf.apply(value), value);
         }
@@ -232,17 +238,19 @@ public final class RecipeTableSession<T> {
      * 新增条目按 {@link Order} 放到同类配方的最前或末尾
      */
     private List<T> assemble(LinkedHashMap<Object, T> table) {
-        removed.forEach(table::remove);
+        for (Object key : removed) {
+            table.remove(key);
+        }
         if (order == Order.PREPEND) {
-            List<Map.Entry<Object, T>> pending = new ArrayList<>(added.entrySet());
-            Collections.reverse(pending);
-            LinkedHashMap<Object, T> merged = new LinkedHashMap<>(Math.max(16, (table.size() + pending.size()) * 2));
-            for (Map.Entry<Object, T> entry : pending) {
-                table.remove(entry.getKey());
-                merged.put(entry.getKey(), entry.getValue());
+            for (Object key : added.keySet()) {
+                table.remove(key);
             }
-            merged.putAll(table);
-            return new ArrayList<>(merged.values());
+            List<T> result = new ArrayList<>(added.size() + table.size());
+            for (T value : added.sequencedValues().reversed()) {
+                result.add(value);
+            }
+            result.addAll(table.values());
+            return result;
         }
         for (Map.Entry<Object, T> entry : added.entrySet()) {
             //后注册的排到末尾, 覆盖同名条目时也要挪过去

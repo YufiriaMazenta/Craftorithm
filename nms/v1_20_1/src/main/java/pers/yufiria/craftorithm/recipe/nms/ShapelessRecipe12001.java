@@ -14,10 +14,8 @@ import org.bukkit.craftbukkit.v1_20_R1.inventory.CraftShapelessRecipe;
 import org.bukkit.craftbukkit.v1_20_R1.util.CraftNamespacedKey;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapelessRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitCraftingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class ShapelessRecipe12001 extends ShapelessRecipes implements NmsShapelessRecipe<InventoryCrafting> {
@@ -52,25 +50,39 @@ public class ShapelessRecipe12001 extends ShapelessRecipes implements NmsShapele
     }
 
     @Override
-    public BukkitCraftingInput toBukkitCraftingInput(InventoryCrafting craftingInput) {
-        List<ItemStack> nmsItems = craftingInput.h();
-        List<org.bukkit.inventory.ItemStack> items = new ArrayList<>(nmsItems.size());
-        for (ItemStack nmsItem : nmsItems) {
-            items.add(CraftItemStack.asCraftMirror(nmsItem));
-        }
-        return new BukkitCraftingInput(items, craftingInput.f(), craftingInput.g());
+    public int inputWidth(InventoryCrafting craftingInput) {
+        return craftingInput.f();
+    }
+
+    @Override
+    public int inputHeight(InventoryCrafting craftingInput) {
+        return craftingInput.g();
+    }
+
+    @Override
+    public int inputSize(InventoryCrafting craftingInput) {
+        return craftingInput.b();
+    }
+
+    @Override
+    public boolean isInputSlotEmpty(InventoryCrafting craftingInput, int slot) {
+        return craftingInput.a(slot).b();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorInputSlot(InventoryCrafting craftingInput, int slot) {
+        return CraftItemStack.asCraftMirror(craftingInput.a(slot));
     }
 
     @Override
     public boolean a(InventoryCrafting craftingInput, World world) {
-        return matches(toBukkitCraftingInput(craftingInput), world.getWorld());
+        return matchesNms(craftingInput, world.getWorld());
     }
 
     @Override
     public NonNullList<ItemStack> a(InventoryCrafting craftingInput) {
         NonNullList<ItemStack> remaining = NonNullList.a(craftingInput.b(), ItemStack.b);
-        applyDefaultRemainders(craftingInput, (slot, item) -> remaining.set(slot, CraftItemStack.asNMSCopy(item)));
-        applyRemainders(craftingInput, (slot, item) -> remaining.set(slot, CraftItemStack.asNMSCopy(item)));
+        applyDefaultAndCustomRemainders(craftingInput, (slot, item) -> remaining.set(slot, CraftItemStack.asNMSCopy(item)));
         return remaining;
     }
 

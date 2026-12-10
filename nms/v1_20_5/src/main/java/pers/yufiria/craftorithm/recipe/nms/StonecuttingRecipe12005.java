@@ -15,7 +15,7 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.StonecuttingRecipe;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class StonecuttingRecipe12005 extends RecipeStonecutting implements NmsSingleItemRecipe {
+public class StonecuttingRecipe12005 extends RecipeStonecutting implements NmsSingleItemRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -38,8 +38,18 @@ public class StonecuttingRecipe12005 extends RecipeStonecutting implements NmsSi
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.e();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public boolean a(IInventory input, World world) {
-        return matches(CraftItemStack.asCraftMirror(input.a(0)), world.getWorld());
+        return matchesNms(input.a(0), world.getWorld());
     }
 
     @Override

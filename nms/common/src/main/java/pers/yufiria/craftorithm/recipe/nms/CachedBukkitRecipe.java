@@ -14,6 +14,13 @@ public final class CachedBukkitRecipe {
     private volatile Recipe cached;
 
     /**
+     * 返回已缓存的 Bukkit 配方，尚未构建时返回 null（供调用方避免热路径构造 Supplier lambda）
+     */
+    public Recipe cached() {
+        return cached;
+    }
+
+    /**
      * 返回已缓存的 Bukkit 配方，尚未构建时通过 {@code bukkitRecipeCreator} 构建并缓存
      */
     public Recipe get(Supplier<Recipe> bukkitRecipeCreator) {
@@ -22,7 +29,6 @@ public final class CachedBukkitRecipe {
             return cachedRecipe;
         }
         Recipe createdRecipe = bukkitRecipeCreator.get();
-
         cached = createdRecipe;
         return createdRecipe;
     }

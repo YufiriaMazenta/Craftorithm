@@ -13,22 +13,20 @@ import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsSmithingRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitSmithingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.List;
 import java.util.Optional;
+import org.jetbrains.annotations.Nullable;
 
-public class SmithingTransformRecipe260300 extends SmithingTransformRecipe implements NmsSmithingRecipe {
+public class SmithingTransformRecipe260300 extends SmithingTransformRecipe implements NmsSmithingRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
-    private final Optional<RecipeChoice> template, addition;
-    private final RecipeChoice base;
+    private final @Nullable RecipeChoice template, addition;
+    private final @Nullable RecipeChoice base;
     private final ItemStackTemplate result;
-    private PlacementInfo placementInfo;
     private final CachedBukkitRecipe cachedBukkitRecipe = new CachedBukkitRecipe();
 
-    SmithingTransformRecipe260300(NamespacedKey recipeKey, Recipe.CommonInfo commonInfo, Optional<Ingredient> nmsTemplate, Optional<RecipeChoice> template, Ingredient nmsBase, RecipeChoice base, Optional<Ingredient> nmsAddition, Optional<RecipeChoice> addition, ItemStackTemplate result) {
+    SmithingTransformRecipe260300(NamespacedKey recipeKey, Recipe.CommonInfo commonInfo, Optional<Ingredient> nmsTemplate, @Nullable RecipeChoice template, Ingredient nmsBase, RecipeChoice base, Optional<Ingredient> nmsAddition, @Nullable RecipeChoice addition, ItemStackTemplate result) {
         super(commonInfo, nmsTemplate, nmsBase, nmsAddition, result);
         this.recipeKey = recipeKey;
         this.template = template;
@@ -44,44 +42,44 @@ public class SmithingTransformRecipe260300 extends SmithingTransformRecipe imple
 
     @Override
     public PlacementInfo placementInfo() {
-        if (placementInfo == null) {
-            placementInfo = PlacementInfo.createFromOptionals(List.of(Optional.empty()));
-        }
-        return placementInfo;
+        return PlacementInfo.NOT_PLACEABLE;
     }
 
     @Override
-    public Optional<RecipeChoice> templateChoice() {
+    public @Nullable RecipeChoice templateChoice() {
         return template;
     }
 
     @Override
-    public Optional<RecipeChoice> baseChoice() {
-        return Optional.ofNullable(base);
+    public @Nullable RecipeChoice baseChoice() {
+        return base;
     }
 
     @Override
-    public Optional<RecipeChoice> additionChoice() {
+    public @Nullable RecipeChoice additionChoice() {
         return addition;
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asBukkitMirror(item);
+    }
+
+    @Override
     public boolean matches(SmithingRecipeInput smithingInput, Level level) {
-        return matches(
-            new BukkitSmithingInput(
-                CraftItemStack.asBukkitMirror(smithingInput.template()),
-                CraftItemStack.asBukkitMirror(smithingInput.base()),
-                CraftItemStack.asBukkitMirror(smithingInput.addition())
-            ),
-            level.getWorld()
-        );
+        return matchesNms(smithingInput.template(), smithingInput.base(), smithingInput.addition(), level.getWorld());
     }
 
     @Override
     public org.bukkit.inventory.Recipe toBukkitRecipe(NamespacedKey id) {
         return cachedBukkitRecipe.get(() -> {
             org.bukkit.inventory.ItemStack result = CraftItemStack.asBukkitMirror(this.result.create());
-            return new CraftSmithingTransformRecipe(id, result, template.orElse(null), base, addition.orElse(null));
+            return new CraftSmithingTransformRecipe(id, result, template, base, addition);
         });
     }
 
@@ -95,11 +93,11 @@ public class SmithingTransformRecipe260300 extends SmithingTransformRecipe imple
                 recipeKey,
                 commonInfo,
                 CraftRecipe.toPossibleIngredient(IngredientUtils.getBukkitChoice(bukkitRecipe.getTemplate()), false),
-                Optional.ofNullable(bukkitRecipe.getTemplate()),
+                bukkitRecipe.getTemplate(),
                 CraftRecipe.toIngredient(IngredientUtils.getBukkitChoice(bukkitRecipe.getBase()), false),
                 bukkitRecipe.getBase(),
                 CraftRecipe.toPossibleIngredient(IngredientUtils.getBukkitChoice(bukkitRecipe.getAddition()), false),
-                Optional.ofNullable(bukkitRecipe.getAddition()),
+                bukkitRecipe.getAddition(),
                 resultTemplate
             )
         );

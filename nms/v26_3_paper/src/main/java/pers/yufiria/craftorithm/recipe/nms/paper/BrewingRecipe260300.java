@@ -13,12 +13,11 @@ import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsBrewingRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitBrewingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
 import java.util.Optional;
 
-public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingRecipe {
+public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice bukkitInput, bukkitReagent;
@@ -54,6 +53,16 @@ public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingReci
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asBukkitMirror(item);
+    }
+
+    @Override
     public Recipe toBukkitRecipe(NamespacedKey namespacedKey) {
         return cachedBukkitRecipe.get(() -> {
             org.bukkit.inventory.ItemStack result = CraftItemStack.asBukkitMirror(this.getOutput().create());
@@ -68,10 +77,7 @@ public class BrewingRecipe260300 extends BrewingRecipe implements NmsBrewingReci
 
     @Override
     public boolean matches(BrewingInput brewingInput, Level level) {
-        return matches(new BukkitBrewingInput(
-            CraftItemStack.asBukkitMirror(brewingInput.input()),
-            CraftItemStack.asBukkitMirror(brewingInput.reagent())
-        ), level.getWorld());
+        return matchesNms(brewingInput.input(), brewingInput.reagent(), level.getWorld());
     }
 
     @Override

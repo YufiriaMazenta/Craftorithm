@@ -14,11 +14,8 @@ import org.bukkit.craftbukkit.v1_20_R1.inventory.CraftShapedRecipe;
 import org.bukkit.craftbukkit.v1_20_R1.util.CraftNamespacedKey;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitCraftingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -60,28 +57,39 @@ public final class ShapedRecipe12001 extends ShapedRecipes implements NmsShapedR
      */
     @Override
     public boolean a(InventoryCrafting inventorycrafting, World world) {
-        return matches(toBukkitCraftingInput(inventorycrafting), world.getWorld());
+        return matchesBefore1_21(inventorycrafting, world.getWorld());
     }
 
     @Override
     public NonNullList<ItemStack> a(InventoryCrafting inventorycrafting) {
         NonNullList<ItemStack> remaining = NonNullList.a(inventorycrafting.b(), ItemStack.b);
-        applyDefaultRemainders(inventorycrafting, (slot, item) -> remaining.set(slot, CraftItemStack.asNMSCopy(item)));
-        applyRemainders(inventorycrafting, (slot, item) -> remaining.set(slot, CraftItemStack.asNMSCopy(item)));
+        applyDefaultAndCustomRemainders(inventorycrafting, (slot, item) -> remaining.set(slot, CraftItemStack.asNMSCopy(item)));
         return remaining;
     }
 
     @Override
-    public BukkitCraftingInput toBukkitCraftingInput(InventoryCrafting craftingInput) {
-        int width = craftingInput.f();
-        int height = craftingInput.g();
-        List<org.bukkit.inventory.ItemStack> items = new ArrayList<>(width * height);
-        for (int row = 0; row < height; row++) {
-            for (int column = 0; column < width; column++) {
-                items.add(CraftItemStack.asCraftMirror(craftingInput.a(column + row * width)));
-            }
-        }
-        return new BukkitCraftingInput(items, width, height);
+    public int inputWidth(InventoryCrafting craftingInput) {
+        return craftingInput.f();
+    }
+
+    @Override
+    public int inputHeight(InventoryCrafting craftingInput) {
+        return craftingInput.g();
+    }
+
+    @Override
+    public int inputSize(InventoryCrafting craftingInput) {
+        return craftingInput.b();
+    }
+
+    @Override
+    public boolean isInputSlotEmpty(InventoryCrafting craftingInput, int slot) {
+        return craftingInput.a(slot).b();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorInputSlot(InventoryCrafting craftingInput, int slot) {
+        return CraftItemStack.asCraftMirror(craftingInput.a(slot));
     }
 
     public static ShapedRecipes fromBukkit(NamespacedKey recipeKey, ShapedRecipe shapedRecipe) {
@@ -89,7 +97,7 @@ public final class ShapedRecipe12001 extends ShapedRecipes implements NmsShapedR
         Map<Character, RecipeChoice> bukkitIngredients = craftRecipe.getChoiceMap();
         String[] shape = CustomShapedRecipePattern.replaceUndefinedIngredients(craftRecipe.getShape(), bukkitIngredients);
         bukkitIngredients.values().removeIf(Objects::isNull);
-        CustomShapedRecipePattern customPattern = CustomShapedRecipePattern.fromBukkitRecipe(shapedRecipe);
+        CustomShapedRecipePattern customPattern = CustomShapedRecipePattern.fromShapeAndChoices(shape, bukkitIngredients);
 
         NonNullList<RecipeItemStack> nmsIngredients = NonNullList.a(shape.length * customPattern.width(), RecipeItemStack.a);
 

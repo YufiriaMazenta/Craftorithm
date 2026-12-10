@@ -11,7 +11,6 @@ import org.bukkit.craftbukkit.inventory.CraftShapelessRecipe;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsShapelessRecipe;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitCraftingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
 import java.util.ArrayList;
@@ -42,18 +41,38 @@ public class ShapelessRecipe12109 extends ShapelessRecipe implements NmsShapeles
     }
 
     @Override
-    public BukkitCraftingInput toBukkitCraftingInput(CraftingInput craftinginput) {
-        List<ItemStack> nmsItems = craftinginput.items();
-        List<org.bukkit.inventory.ItemStack> items = new ArrayList<>(nmsItems.size());
-        for (ItemStack nmsItem : nmsItems) {
-            items.add(CraftItemStack.asCraftMirror(nmsItem));
-        }
-        return new BukkitCraftingInput(items, craftinginput.width(), craftinginput.height(), craftinginput.ingredientCount());
+    public int inputWidth(CraftingInput craftingInput) {
+        return craftingInput.width();
+    }
+
+    @Override
+    public int inputHeight(CraftingInput craftingInput) {
+        return craftingInput.height();
+    }
+
+    @Override
+    public int inputSize(CraftingInput craftingInput) {
+        return craftingInput.size();
+    }
+
+    @Override
+    public int inputIngredientCount(CraftingInput craftingInput) {
+        return craftingInput.ingredientCount();
+    }
+
+    @Override
+    public boolean isInputSlotEmpty(CraftingInput craftingInput, int slot) {
+        return craftingInput.getItem(slot).isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorInputSlot(CraftingInput craftingInput, int slot) {
+        return CraftItemStack.asCraftMirror(craftingInput.getItem(slot));
     }
 
     @Override
     public boolean matches(CraftingInput craftinginput, Level level) {
-        return matches(toBukkitCraftingInput(craftinginput), level.getWorld());
+        return matchesNms(craftinginput, level.getWorld());
     }
 
     @Override

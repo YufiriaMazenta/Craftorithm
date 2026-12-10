@@ -15,7 +15,7 @@ import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsSingleItemRecipe;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class CampfireCookingRecipe260100 extends CampfireCookingRecipe implements NmsSingleItemRecipe {
+public class CampfireCookingRecipe260100 extends CampfireCookingRecipe implements NmsSingleItemRecipe<net.minecraft.world.item.ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -38,8 +38,18 @@ public class CampfireCookingRecipe260100 extends CampfireCookingRecipe implement
     }
 
     @Override
+    public boolean isItemEmpty(net.minecraft.world.item.ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(net.minecraft.world.item.ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public boolean matches(SingleRecipeInput input, Level level) {
-        return matches(CraftItemStack.asCraftMirror(input.item()), level.getWorld());
+        return matchesNms(input.item(), level.getWorld());
     }
 
     @Override
@@ -54,11 +64,10 @@ public class CampfireCookingRecipe260100 extends CampfireCookingRecipe implement
     }
 
     public static RecipeHolder<CampfireCookingRecipe> fromBukkit(NamespacedKey recipeKey, org.bukkit.inventory.CampfireRecipe bukkitRecipe) {
-        CraftCampfireRecipe craftCampfireRecipe = CraftCampfireRecipe.fromBukkitRecipe(bukkitRecipe);
         RecipeChoice recipeChoice = bukkitRecipe.getInputChoice();
         ItemStackTemplate resultTemplate = ItemStackTemplate.fromNonEmptyStack(CraftItemStack.asNMSCopy(bukkitRecipe.getResult()));
         net.minecraft.world.item.crafting.Recipe.CommonInfo commonInfo = new net.minecraft.world.item.crafting.Recipe.CommonInfo(true);
-        AbstractCookingRecipe.CookingBookInfo bookInfo = new AbstractCookingRecipe.CookingBookInfo(CraftRecipe.getCategory(craftCampfireRecipe.getCategory()), craftCampfireRecipe.getGroup());
+        AbstractCookingRecipe.CookingBookInfo bookInfo = new AbstractCookingRecipe.CookingBookInfo(CraftRecipe.getCategory(bukkitRecipe.getCategory()), bukkitRecipe.getGroup());
         return new RecipeHolder<>(
             CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey),
             new CampfireCookingRecipe260100(

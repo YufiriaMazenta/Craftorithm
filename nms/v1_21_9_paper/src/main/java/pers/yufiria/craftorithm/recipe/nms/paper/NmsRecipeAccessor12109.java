@@ -8,7 +8,6 @@ import crypticlib.lifecycle.LifecycleSchedule;
 import crypticlib.lifecycle.LifecycleTask;
 import crypticlib.lifecycle.LifecycleTaskConfig;
 import crypticlib.util.Lazy;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,21 +18,22 @@ import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.item.crafting.TransmuteResult;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
-import org.bukkit.entity.Player;
 import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.craftbukkit.inventory.CraftRecipe;
 import org.bukkit.craftbukkit.inventory.CraftStonecuttingRecipe;
 import org.bukkit.craftbukkit.inventory.CraftTransmuteRecipe;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.*;
+import org.jetbrains.annotations.Nullable;
 import org.spigotmc.AsyncCatcher;
-import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
-import pers.yufiria.craftorithm.recipe.nms.RecipeTableSession;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
+import pers.yufiria.craftorithm.recipe.nms.RecipeTableSession;
+import pers.yufiria.craftorithm.recipe.nms.SessionBackedRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
 @LifecycleTaskConfig(schedules = @LifecycleSchedule(phase = LifecyclePhase.LOAD))
-public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
+public enum NmsRecipeAccessor12109 implements SessionBackedRecipeAccessor<RecipeHolder<?>, Object>, LifecycleTask {
 
     INSTANCE;
 
@@ -46,37 +46,25 @@ public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
     ));
 
     @Override
-    public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
+    public RecipeTableSession<RecipeHolder<?>> recipeTable() {
+        return RECIPE_TABLE.get();
+    }
+
+    @Override
+    public @Nullable RecipeHolder<?> toNmsRecipe(Recipe bukkitRecipe) {
         NamespacedKey recipeKey = RecipeManager.INSTANCE.getRecipeKey(bukkitRecipe);
-        RecipeHolder<?> recipeHolder;
-        switch (bukkitRecipe) {
-            case ShapedRecipe shapedRecipe -> {
-                recipeHolder = ShapedRecipe12109.fromBukkit(recipeKey, shapedRecipe);
-            }
-            case ShapelessRecipe shapelessRecipe -> {
-                recipeHolder = ShapelessRecipe12109.fromBukkit(recipeKey, shapelessRecipe);
-            }
-            case FurnaceRecipe furnaceRecipe -> {
-                recipeHolder = SmeltingRecipe12109.fromBukkit(recipeKey, furnaceRecipe);
-            }
-            case SmokingRecipe smokingRecipe -> {
-                recipeHolder = SmokingRecipe12109.fromBukkit(recipeKey, smokingRecipe);
-            }
-            case CampfireRecipe campfireRecipe -> {
-                recipeHolder = CampfireCookingRecipe12109.fromBukkit(recipeKey, campfireRecipe);
-            }
-            case BlastingRecipe blastingRecipe -> {
-                recipeHolder = BlastingRecipe12109.fromBukkit(recipeKey, blastingRecipe);
-            }
-            case SmithingTransformRecipe smithingTransformRecipe -> {
-                recipeHolder = SmithingTransformRecipe12109.fromBukkit(recipeKey, smithingTransformRecipe);
-            }
-            case SmithingTrimRecipe smithingTrimRecipe -> {
-                recipeHolder = SmithingTrimRecipe12109.fromBukkit(recipeKey, smithingTrimRecipe);
-            }
+        return switch (bukkitRecipe) {
+            case ShapedRecipe shapedRecipe -> ShapedRecipe12109.fromBukkit(recipeKey, shapedRecipe);
+            case ShapelessRecipe shapelessRecipe -> ShapelessRecipe12109.fromBukkit(recipeKey, shapelessRecipe);
+            case FurnaceRecipe furnaceRecipe -> SmeltingRecipe12109.fromBukkit(recipeKey, furnaceRecipe);
+            case SmokingRecipe smokingRecipe -> SmokingRecipe12109.fromBukkit(recipeKey, smokingRecipe);
+            case CampfireRecipe campfireRecipe -> CampfireCookingRecipe12109.fromBukkit(recipeKey, campfireRecipe);
+            case BlastingRecipe blastingRecipe -> BlastingRecipe12109.fromBukkit(recipeKey, blastingRecipe);
+            case SmithingTransformRecipe smithingTransformRecipe -> SmithingTransformRecipe12109.fromBukkit(recipeKey, smithingTransformRecipe);
+            case SmithingTrimRecipe smithingTrimRecipe -> SmithingTrimRecipe12109.fromBukkit(recipeKey, smithingTrimRecipe);
             case StonecuttingRecipe stonecuttingRecipe -> {
                 CraftStonecuttingRecipe craftStonecuttingRecipe = CraftStonecuttingRecipe.fromBukkitRecipe(stonecuttingRecipe);
-                recipeHolder = new RecipeHolder<>(
+                yield new RecipeHolder<>(
                     CraftRecipe.toMinecraft(craftStonecuttingRecipe.getKey()),
                     new StonecutterRecipe(
                         craftStonecuttingRecipe.getGroup(),
@@ -88,7 +76,7 @@ public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
             case TransmuteRecipe transmuteRecipe -> {
                 CraftTransmuteRecipe craftTransmuteRecipe = CraftTransmuteRecipe.fromBukkitRecipe(transmuteRecipe);
                 ItemStack unwrappedInternalStack = CraftItemStack.unwrap(craftTransmuteRecipe.getResult());
-                recipeHolder = new RecipeHolder<>(
+                yield new RecipeHolder<>(
                     CraftRecipe.toMinecraft(craftTransmuteRecipe.getKey()),
                     new net.minecraft.world.item.crafting.TransmuteRecipe(
                         craftTransmuteRecipe.getGroup(),
@@ -99,40 +87,27 @@ public enum NmsRecipeAccessor12109 implements NmsRecipeAccessor, LifecycleTask {
                     )
                 );
             }
-            case CraftRecipe craftRecipe -> {
-                craftRecipe.addToCraftingManager();
-                return RegisterResult.SUCCESS;
-            }
-            default -> {
-                return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
-            }
-        }
-        AsyncCatcher.catchOp("Recipe Add");
-        RECIPE_TABLE.get().add(recipeHolder);
-        if (sync2Client) {
-            RecipeSyncManager.INSTANCE.onRecipesChanged();
-        }
-        return RegisterResult.SUCCESS;
+            default -> null;
+        };
     }
 
     @Override
-    public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> minecraftKey = CraftRecipe.toMinecraft(recipeKey);
-        boolean removed = RECIPE_TABLE.get().remove(minecraftKey);
-        if (removed && sync2Client) {
-            RecipeSyncManager.INSTANCE.onRecipesChanged();
+    public Object toNmsKey(NamespacedKey recipeKey) {
+        return CraftRecipe.toMinecraft(recipeKey);
+    }
+
+    @Override
+    public boolean tryRegisterCraftRecipe(Recipe bukkitRecipe) {
+        if (bukkitRecipe instanceof CraftRecipe craftRecipe) {
+            craftRecipe.addToCraftingManager();
+            return true;
         }
-        return removed;
+        return false;
     }
 
     @Override
-    public void startRecipeUpdate() {
-        RECIPE_TABLE.get().start();
-    }
-
-    @Override
-    public void endRecipeUpdate() {
-        RECIPE_TABLE.get().end();
+    public void checkMainThread(String opName) {
+        AsyncCatcher.catchOp(opName);
     }
 
     @Override

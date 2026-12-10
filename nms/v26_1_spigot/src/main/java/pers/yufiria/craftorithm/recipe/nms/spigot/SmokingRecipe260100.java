@@ -13,7 +13,7 @@ import pers.yufiria.craftorithm.recipe.nms.CachedBukkitRecipe;
 import pers.yufiria.craftorithm.recipe.nms.NmsSingleItemRecipe;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class SmokingRecipe260100 extends SmokingRecipe implements NmsSingleItemRecipe {
+public class SmokingRecipe260100 extends SmokingRecipe implements NmsSingleItemRecipe<net.minecraft.world.item.ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -36,8 +36,18 @@ public class SmokingRecipe260100 extends SmokingRecipe implements NmsSingleItemR
     }
 
     @Override
+    public boolean isItemEmpty(net.minecraft.world.item.ItemStack item) {
+        return item.isEmpty();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(net.minecraft.world.item.ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public boolean matches(SingleRecipeInput input, Level level) {
-        return matches(CraftItemStack.asCraftMirror(input.item()), level.getWorld());
+        return matchesNms(input.item(), level.getWorld());
     }
 
     @Override

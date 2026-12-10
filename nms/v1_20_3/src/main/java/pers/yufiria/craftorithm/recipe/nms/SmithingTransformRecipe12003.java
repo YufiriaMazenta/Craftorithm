@@ -12,16 +12,15 @@ import org.bukkit.craftbukkit.v1_20_R3.inventory.CraftSmithingTransformRecipe;
 import org.bukkit.craftbukkit.v1_20_R3.util.CraftNamespacedKey;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
-import pers.yufiria.craftorithm.recipe.nms.input.BukkitSmithingInput;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-import java.util.Optional;
+import org.jetbrains.annotations.Nullable;
 
-public class SmithingTransformRecipe12003 extends SmithingTransformRecipe implements NmsSmithingRecipe {
+public class SmithingTransformRecipe12003 extends SmithingTransformRecipe implements NmsSmithingRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
-    private final RecipeChoice template, addition;
-    private final RecipeChoice base;
+    private final @Nullable RecipeChoice template, addition;
+    private final @Nullable RecipeChoice base;
     private final ItemStack result;
     private final CachedBukkitRecipe cachedBukkitRecipe = new CachedBukkitRecipe();
 
@@ -50,50 +49,53 @@ public class SmithingTransformRecipe12003 extends SmithingTransformRecipe implem
 
     @Override
     public boolean a(ItemStack itemstack) {
-        return template.test(CraftItemStack.asCraftMirror(itemstack));
+        return matchesSingleSlot(template, itemstack);
     }
 
     @Override
     public boolean b(ItemStack itemstack) {
-        return base.test(CraftItemStack.asCraftMirror(itemstack));
+        return matchesSingleSlot(base, itemstack);
     }
 
     @Override
     public boolean c(ItemStack itemstack) {
-        return addition.test(CraftItemStack.asCraftMirror(itemstack));
+        return matchesSingleSlot(addition, itemstack);
     }
 
     @Override
-    public Optional<RecipeChoice> templateChoice() {
-        return Optional.ofNullable(template);
+    public @Nullable RecipeChoice templateChoice() {
+        return template;
     }
 
     @Override
-    public Optional<RecipeChoice> baseChoice() {
-        return Optional.ofNullable(base);
+    public @Nullable RecipeChoice baseChoice() {
+        return base;
     }
 
     @Override
-    public Optional<RecipeChoice> additionChoice() {
-        return Optional.ofNullable(addition);
+    public @Nullable RecipeChoice additionChoice() {
+        return addition;
+    }
+
+    @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.b();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
     }
 
     @Override
     public boolean a(IInventory smithingInput, World world) {
-        return matches(
-            new BukkitSmithingInput(
-                CraftItemStack.asCraftMirror(smithingInput.a(0)),
-                CraftItemStack.asCraftMirror(smithingInput.a(1)),
-                CraftItemStack.asCraftMirror(smithingInput.a(2))
-            ),
-            world.getWorld()
-        );
+        return matchesNms(smithingInput.a(0), smithingInput.a(1), smithingInput.a(2), world.getWorld());
     }
 
     @Override
     public Recipe toBukkitRecipe(NamespacedKey recipeKey) {
         return cachedBukkitRecipe.get(() -> {
-            org.bukkit.inventory.ItemStack result = CraftItemStack.asBukkitCopy(this.result);
+            org.bukkit.inventory.ItemStack result = CraftItemStack.asCraftMirror(this.result);
             return new CraftSmithingTransformRecipe(
                 recipeKey,
                 result,

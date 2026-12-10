@@ -12,7 +12,7 @@ import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import pers.yufiria.craftorithm.util.IngredientUtils;
 
-public class BlastingRecipe12100 extends RecipeBlasting implements NmsSingleItemRecipe {
+public class BlastingRecipe12100 extends RecipeBlasting implements NmsSingleItemRecipe<ItemStack> {
 
     private final NamespacedKey recipeKey;
     private final RecipeChoice ingredient;
@@ -35,8 +35,18 @@ public class BlastingRecipe12100 extends RecipeBlasting implements NmsSingleItem
     }
 
     @Override
+    public boolean isItemEmpty(ItemStack item) {
+        return item.e();
+    }
+
+    @Override
+    public org.bukkit.inventory.ItemStack mirrorItem(ItemStack item) {
+        return CraftItemStack.asCraftMirror(item);
+    }
+
+    @Override
     public boolean a(SingleRecipeInput input, World world) {
-        return matches(CraftItemStack.asCraftMirror(input.c()), world.getWorld());
+        return matchesNms(input.c(), world.getWorld());
     }
 
     @Override
