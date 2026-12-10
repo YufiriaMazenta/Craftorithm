@@ -12,12 +12,43 @@ import org.bukkit.inventory.ItemStack;
 import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public enum FakeResultPreviewPacketListener implements PacketListener {
 
     INSTANCE;
+
+    private static final int MAX_CONVERSION_CACHE_SIZE = 1024;
+
+    private record CachedPeItem(
+        ItemStack source,
+        com.github.retrooper.packetevents.protocol.item.ItemStack converted
+    ) {
+    }
+
+    private final Map<NamespacedKey, CachedPeItem> conversionCache = new ConcurrentHashMap<>();
+
+    public void clearCache() {
+        conversionCache.clear();
+    }
+
+    private com.github.retrooper.packetevents.protocol.item.ItemStack toPacketItem(
+        NamespacedKey recipeKey,
+        ItemStack fakeResult
+    ) {
+        CachedPeItem cached = conversionCache.get(recipeKey);
+        if (cached != null && cached.source() == fakeResult) {
+            return cached.converted().copy();
+        }
+        com.github.retrooper.packetevents.protocol.item.ItemStack converted = SpigotConversionUtil.fromBukkitItemStack(fakeResult);
+        if (conversionCache.size() >= MAX_CONVERSION_CACHE_SIZE) {
+            conversionCache.clear();
+        }
+        conversionCache.put(recipeKey, new CachedPeItem(fakeResult, converted));
+        return converted.copy();
+    }
 
     @Override
     public void onPacketSend(PacketSendEvent event) {
@@ -33,32 +64,30 @@ public enum FakeResultPreviewPacketListener implements PacketListener {
             return;
         }
 
-        Optional<FakeResultDataHandler.CacheRecipeData> preparingRecipeOpt = FakeResultDataHandler.INSTANCE.getPlayerPreparingRecipe(uuid);
-        if (preparingRecipeOpt.isEmpty()) {
+        FakeResultDataHandler.CacheRecipeData cacheRecipeData = FakeResultDataHandler.INSTANCE.getPlayerPreparingRecipeOrNull(uuid);
+        if (cacheRecipeData == null) {
             return;
         }
-        FakeResultDataHandler.CacheRecipeData cacheRecipeData = preparingRecipeOpt.get();
         NamespacedKey recipeKey = cacheRecipeData.recipeKey();
 
-        Optional<ItemStack> fakeResultOpt = FakeResultDataHandler.INSTANCE.getRecipeFakeResult(recipeKey);
-        if (fakeResultOpt.isEmpty()) {
+        ItemStack fakeResult = FakeResultDataHandler.INSTANCE.getRecipeFakeResultOrNull(recipeKey);
+        if (fakeResult == null) {
             return;
         }
-        ItemStack fakeResult = fakeResultOpt.get();
         int resultSlot = cacheRecipeData.resultSlot();
         if (packetType == PacketType.Play.Server.SET_SLOT) {
             WrapperPlayServerSetSlot packet = new WrapperPlayServerSetSlot(event);
             if (packet.getSlot() != resultSlot) {
                 return;
             }
-            packet.setItem(SpigotConversionUtil.fromBukkitItemStack(fakeResult));
+            packet.setItem(toPacketItem(recipeKey, fakeResult));
         } else {
             WrapperPlayServerWindowItems packet = new WrapperPlayServerWindowItems(event);
             List<com.github.retrooper.packetevents.protocol.item.ItemStack> items = packet.getItems();
             if (resultSlot < 0 || resultSlot >= items.size()) {
                 return;
             }
-            items.set(resultSlot, SpigotConversionUtil.fromBukkitItemStack(fakeResult));
+            items.set(resultSlot, toPacketItem(recipeKey, fakeResult));
             packet.setItems(items);
         }
         event.markForReEncode(true);

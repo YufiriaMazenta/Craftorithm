@@ -7,7 +7,7 @@ import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
-import pers.yufiria.craftorithm.recipe.RecipeManager;
+import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.recipe.anvil.AnvilRecipe;
 import pers.yufiria.craftorithm.recipe.anvil.AnvilRecipeHandler;
 import pers.yufiria.craftorithm.trigger.TriggerContext;
@@ -52,10 +52,12 @@ public class AnvilEventExtractor implements CraftEventExtractor {
             return null;
         }
 
-        return EventUtils.getViewer(e).map(player -> {
-            AnvilRecipe customRecipe = AnvilRecipeHandler.INSTANCE.matchAnvilRecipe(base, addition, player.getWorld());
-            return build(player, event, base, addition, customRecipe);
-        }).orElse(null);
+        Player player = EventUtils.getViewerOrNull(e);
+        if (player == null) {
+            return null;
+        }
+        AnvilRecipe customRecipe = AnvilRecipeHandler.INSTANCE.matchAnvilRecipe(base, addition, player.getWorld());
+        return build(player, event, base, addition, customRecipe);
     }
 
     /**
@@ -72,7 +74,7 @@ public class AnvilEventExtractor implements CraftEventExtractor {
         TriggerContext ctx = new TriggerContext(
             player,
             recipe != null ? recipe.getKey() : null,
-            RecipeManager.INSTANCE.getRecipeTypeByKey("anvil")
+            SimpleRecipeTypes.ANVIL
         );
         ctx.putItem("base", base);
         ctx.putItem("addition", addition);

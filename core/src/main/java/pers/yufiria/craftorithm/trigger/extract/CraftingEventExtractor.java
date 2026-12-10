@@ -14,8 +14,6 @@ import pers.yufiria.craftorithm.trigger.TriggerContext;
 import pers.yufiria.craftorithm.util.EventUtils;
 import pers.yufiria.craftorithm.util.RecipeUtils;
 
-import java.util.Optional;
-
 /**
  * 工作台合成触发器的上下文提取
  */
@@ -44,12 +42,12 @@ public class CraftingEventExtractor implements CraftEventExtractor {
     public @Nullable TriggerContext extractPrepare(Event event) {
         if (!(event instanceof PrepareItemCraftEvent prepareItemCraftEvent)) return null;
         if (prepareItemCraftEvent.getRecipe() == null) return null;
-        Optional<Player> viewer = EventUtils.getViewer(prepareItemCraftEvent);
-        if (viewer.isEmpty()) {
+        Player viewer = EventUtils.getViewerOrNull(prepareItemCraftEvent);
+        if (viewer == null) {
             return null;
         }
         return build(
-            viewer.get(),
+            viewer,
             prepareItemCraftEvent.getRecipe(),
             event,
             prepareItemCraftEvent.getInventory().getMatrix()

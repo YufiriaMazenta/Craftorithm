@@ -51,7 +51,7 @@ public interface PlayerExtractor {
 
     PlayerExtractor VIEWER = e -> {
         if (e instanceof InventoryEvent event) {
-            return EventUtils.getViewer(event).orElse(null);
+            return EventUtils.getViewerOrNull(event);
         }
         return null;
     };

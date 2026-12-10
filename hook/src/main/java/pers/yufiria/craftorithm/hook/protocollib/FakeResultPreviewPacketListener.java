@@ -11,7 +11,6 @@ import pers.yufiria.craftorithm.Craftorithm;
 import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 public class FakeResultPreviewPacketListener extends PacketAdapter {
@@ -29,19 +28,17 @@ public class FakeResultPreviewPacketListener extends PacketAdapter {
             return;
         }
         UUID uuid = player.getUniqueId();
-        Optional<FakeResultDataHandler.CacheRecipeData> preparingRecipeOpt = FakeResultDataHandler.INSTANCE.getPlayerPreparingRecipe(uuid);
-        if (preparingRecipeOpt.isEmpty()) {
+        FakeResultDataHandler.CacheRecipeData cacheRecipeData = FakeResultDataHandler.INSTANCE.getPlayerPreparingRecipeOrNull(uuid);
+        if (cacheRecipeData == null) {
             return;
         }
-        FakeResultDataHandler.CacheRecipeData cacheRecipeData = preparingRecipeOpt.get();
         NamespacedKey recipeKey = cacheRecipeData.recipeKey();
 
         PacketType packetType = event.getPacketType();
-        Optional<ItemStack> fakeResultOpt = FakeResultDataHandler.INSTANCE.getRecipeFakeResult(recipeKey);
-        if (fakeResultOpt.isEmpty()) {
+        ItemStack fakeResult = FakeResultDataHandler.INSTANCE.getRecipeFakeResultOrNull(recipeKey);
+        if (fakeResult == null) {
             return;
         }
-        ItemStack fakeResult = fakeResultOpt.get();
         int resultSlot = cacheRecipeData.resultSlot();
         if (packetType.equals(PacketType.Play.Server.SET_SLOT)) {
             int slot = event.getPacket().getIntegers().read(2);
