@@ -275,8 +275,13 @@ public enum RecipeManager implements LifecycleTask {
     }
 
     private void loadServerRecipeKeys() {
-        Iterator<Recipe> recipeIterator = Bukkit.recipeIterator();
         serverRecipeKeys.clear();
+        Set<NamespacedKey> fastKeys = NmsRecipeAccessor.findImpl().getAllServerRecipeKeys();
+        if (fastKeys != null) {
+            serverRecipeKeys.addAll(fastKeys);
+            return;
+        }
+        Iterator<Recipe> recipeIterator = Bukkit.recipeIterator();
         while (recipeIterator.hasNext()) {
             //不知道为什么spigot 26.3酿造配方为什么没有实现toBukkitRecipe导致这里会报错
             try {
@@ -368,7 +373,10 @@ public enum RecipeManager implements LifecycleTask {
         Recipe recipe = getRecipe(recipeKey);
         boolean result = unregisterRecipe(recipeKey, sync2Client);
         if (result) {
-            disabledRecipes.put(recipeKey, recipe);
+            //垃圾箱是ConcurrentHashMap, 不接受null值; 拿不到实例的配方(如铁砧配方)不存进垃圾箱
+            if (recipe != null) {
+                disabledRecipes.put(recipeKey, recipe);
+            }
             serverRecipeKeys.remove(recipeKey);
             removeFromRecipeGroup(recipe);
         }
