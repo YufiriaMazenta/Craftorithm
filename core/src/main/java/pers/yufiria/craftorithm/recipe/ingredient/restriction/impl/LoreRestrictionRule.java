@@ -44,6 +44,10 @@ public final class LoreRestrictionRule implements IngredientRestrictionRule {
 
     @Override
     public boolean isBlocked(@NotNull ItemStack item, @Nullable NamespacedKey recipeKey) {
+        //先判配方key, 不命中时不必读取物品meta
+        if (!RecipeKeyMatcher.matchesRecipeKey(matchers, recipeKey)) {
+            return false;
+        }
         if (!item.hasItemMeta()) {
             return false;
         }
@@ -55,18 +59,9 @@ public final class LoreRestrictionRule implements IngredientRestrictionRule {
         if (itemLore == null) {
             return false;
         }
-        boolean unknownRecipe = (recipeKey == null);
-        //拿不到配方key（原版或其它插件的部分配方），只有匹配所有配方的规则才生效
-        String recipeKeyStr = unknownRecipe ? null : recipeKey.toString();
         for (String loreLine : itemLore) {
-            String stripped = ChatColor.stripColor(loreLine);
-            if (!this.lore.equals(stripped)) {
-                continue;
-            }
-            for (RecipeKeyMatcher matcher : matchers) {
-                if (unknownRecipe ? matcher.matchesAny() : matcher.matches(recipeKeyStr)) {
-                    return true;
-                }
+            if (this.lore.equals(ChatColor.stripColor(loreLine))) {
+                return true;
             }
         }
         return false;

@@ -56,20 +56,11 @@ public final class ItemIdRestrictionRule implements IngredientRestrictionRule, I
         if (itemIds.isEmpty()) {
             return false;
         }
-        if (!ItemIdIngredientMatcher.super.matches(item)) {
+        //先判配方key, 不命中时不必遍历物品源匹配物品id
+        if (!RecipeKeyMatcher.matchesRecipeKey(recipeMatchers, recipeKey)) {
             return false;
         }
-        if (recipeKey == null) {
-            //拿不到配方key（原版或其它插件的部分配方），只有匹配所有配方的规则才生效
-            return recipeMatchers.stream().anyMatch(RecipeKeyMatcher::matchesAny);
-        }
-        String recipeKeyStr = recipeKey.toString();
-        for (RecipeKeyMatcher matcher : recipeMatchers) {
-            if (matcher.matches(recipeKeyStr)) {
-                return true;
-            }
-        }
-        return false;
+        return ItemIdIngredientMatcher.super.matches(item);
     }
 
     @Override

@@ -1,5 +1,8 @@
 package pers.yufiria.craftorithm.recipe.ingredient.restriction;
 
+import org.bukkit.NamespacedKey;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -44,6 +47,29 @@ public sealed interface RecipeKeyMatcher {
      */
     static List<RecipeKeyMatcher> ofList(List<String> patterns) {
         return patterns.stream().map(RecipeKeyMatcher::of).toList();
+    }
+
+    /**
+     * 判定一组匹配器是否命中给定配方key
+     * <p>
+     * 配方key为null（未知配方）时只有「匹配所有配方」的匹配器算命中
+     */
+    static boolean matchesRecipeKey(List<RecipeKeyMatcher> matchers, @Nullable NamespacedKey recipeKey) {
+        if (recipeKey == null) {
+            for (RecipeKeyMatcher matcher : matchers) {
+                if (matcher.matchesAny()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        String recipeKeyStr = recipeKey.toString();
+        for (RecipeKeyMatcher matcher : matchers) {
+            if (matcher.matches(recipeKeyStr)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
