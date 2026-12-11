@@ -93,7 +93,7 @@ public enum ReloadManager {
             recipeReloadDone = false;
         } else {
             try {
-                reloadCompletion.get(30, TimeUnit.SECONDS);
+                reloadCompletion.get(PluginConfigs.RELOAD_TIMEOUT_SECONDS.value(), TimeUnit.SECONDS);
             } catch (TimeoutException e) {
                 recipeReloadDone = false;
                 CrypticLib.error("Timed out waiting for recipe reload completion, skip reload success message");
