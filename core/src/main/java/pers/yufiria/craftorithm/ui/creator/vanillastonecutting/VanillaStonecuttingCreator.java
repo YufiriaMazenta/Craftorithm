@@ -1,11 +1,8 @@
 package pers.yufiria.craftorithm.ui.creator.vanillastonecutting;
 
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
-import crypticlib.util.ItemHelper;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -17,16 +14,17 @@ import pers.yufiria.craftorithm.recipe.RecipeType;
 import pers.yufiria.craftorithm.recipe.SimpleRecipeTypes;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.creator.RecipeCreator;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
-import pers.yufiria.craftorithm.util.LangUtils;
 
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class VanillaStonecuttingCreator extends RecipeCreator {
 
+    private static final List<String> LAYOUT = List.of(
+        "####O####",
+        "##I#AFRK#",
+        "#########"
+    );
     private static final int INGREDIENT_SLOT = 11;
     private static final int RESULT_SLOT = 15;
 
@@ -34,19 +32,13 @@ public class VanillaStonecuttingCreator extends RecipeCreator {
         super(player, recipeId, recipeFileName);
         this.display = new MenuDisplay(
             VanillaStonecuttingCreatorConfig.TITLE.value(),
-            new MenuLayout(Arrays.asList(
-                "####O####",
-                "##I#AFRK#",
-                "#########"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(VanillaStonecuttingCreatorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON.value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(VanillaStonecuttingCreatorConfig.AUTO_DISCOVER_ICON.value()));
-                layoutMap.put('A', this::getConfirmIcon);
-                layoutMap.put('F', this::getResultFrameIcon);
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', translatableIconCreator(VanillaStonecuttingCreatorConfig.FRAME_ICON),
+                'K', () -> getResultSaveAllComponentsIcon(VanillaStonecuttingCreatorConfig.RESULT_SAVE_ALL_COMPONENTS_ICON),
+                'O', () -> getAutoDiscoverIcon(VanillaStonecuttingCreatorConfig.AUTO_DISCOVER_ICON),
+                'A', this::getConfirmIcon,
+                'F', translatableIconCreator(VanillaStonecuttingCreatorConfig.RESULT_FRAME_ICON)
+            ))
         );
     }
 
@@ -55,56 +47,20 @@ public class VanillaStonecuttingCreator extends RecipeCreator {
         return SimpleRecipeTypes.VANILLA_STONECUTTING;
     }
 
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaStonecuttingCreatorConfig.FRAME_ICON.value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(VanillaStonecuttingCreatorConfig.RESULT_FRAME_ICON.value()).createIcon();
-    }
-
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(
-            VanillaStonecuttingCreatorConfig.CONFIRM_ICON.value()
-        );
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(VanillaStonecuttingCreatorConfig.CONFIRM_ICON, event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS, INGREDIENT_SLOT)) return;
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
+            String ingredientId = resolveValidatedIngredient(event.getWhoClicked(), storedItems, INGREDIENT_SLOT);
+            if (ingredientId == null) return;
 
-            // 1. 验证结果物品
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            // 2. 验证材料物品
-            ItemStack ingredientItem = storedItems.get(INGREDIENT_SLOT);
-            if (ItemHelper.isAir(ingredientItem)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            // 3. 解析结果物品ID
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            // 4. 解析材料物品ID
-            String ingredientId = resolveIngredientId(ingredientItem);
-            if (ingredientId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            // 5. 创建并保存配方配置文件
             saveAndRegister((Player) event.getWhoClicked(), resultId, recipeConfig ->
                 recipeConfig.set("ingredient", ingredientId)
             );
         });
-        return icon;
     }
 
 }

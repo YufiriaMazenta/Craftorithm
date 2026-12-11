@@ -36,7 +36,7 @@ public class RecipeDisplayIcon extends ActionIcon {
     private final List<String> extraLore;
 
     public RecipeDisplayIcon(NamespacedKey recipeKey, List<String> extraLore, ClickType viewClick, ClickType editClick) {
-        this(recipeKey, extraLore, viewClick, editClick, new HashMap<>());
+        this(recipeKey, extraLore, viewClick, editClick, Collections.emptyMap());
     }
 
     public RecipeDisplayIcon(
@@ -56,27 +56,32 @@ public class RecipeDisplayIcon extends ActionIcon {
 
     @Override
     public ItemStack display() {
-        if (recipe != null) {
-            ItemStack displayItem = recipe.getResult().clone();
-            if (ItemHelper.isAir(displayItem)) {
-                return displayItem;
-            }
-            ItemMeta itemMeta = displayItem.getItemMeta();
-            List<String> lore = itemMeta.getLore();
-            if (lore != null) {
-                List<String> finalLore = lore;
-                extraLore.forEach(it -> {
-                    finalLore.add(parseIconText(it));
-                });
-            } else {
-                lore = new ArrayList<>(extraLore);
-                lore.replaceAll(this::parseIconText);
-            }
-            itemMeta.setLore(lore);
-            displayItem.setItemMeta(itemMeta);
+        if (recipe == null) {
+            return new ItemStack(Material.AIR);
+        }
+        ItemStack displayItem = recipe.getResult().clone();
+        if (ItemHelper.isAir(displayItem) || extraLore.isEmpty()) {
             return displayItem;
         }
-        return new ItemStack(Material.AIR);
+        ItemMeta itemMeta = displayItem.getItemMeta();
+        if (itemMeta == null) {
+            return displayItem;
+        }
+        List<String> lore = itemMeta.getLore();
+        int extraSize = extraLore.size();
+        if (lore != null) {
+            for (int i = 0; i < extraSize; i++) {
+                lore.add(parseIconText(extraLore.get(i)));
+            }
+        } else {
+            lore = new ArrayList<>(extraSize);
+            for (int i = 0; i < extraSize; i++) {
+                lore.add(parseIconText(extraLore.get(i)));
+            }
+        }
+        itemMeta.setLore(lore);
+        displayItem.setItemMeta(itemMeta);
+        return displayItem;
     }
 
     @Override
@@ -114,15 +119,13 @@ public class RecipeDisplayIcon extends ActionIcon {
     }
 
     public void setRecipeKey(NamespacedKey recipeKey) {
+        setRecipe(recipeKey, recipeKey != null ? RecipeManager.INSTANCE.getRecipe(recipeKey) : null);
+    }
+
+    public void setRecipe(NamespacedKey recipeKey, Recipe recipe) {
         this.recipeKey = recipeKey;
-        if (recipeKey != null) {
-            Recipe recipe = RecipeManager.INSTANCE.getRecipe(recipeKey);
-            this.recipe = recipe;
-            this.recipeType = RecipeTypeRegistry.INSTANCE.typeOf(recipe);
-        } else {
-            this.recipe = null;
-            this.recipeType = null;
-        }
+        this.recipe = recipe;
+        this.recipeType = recipe != null ? RecipeTypeRegistry.INSTANCE.typeOf(recipe) : null;
     }
 
 }

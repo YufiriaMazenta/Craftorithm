@@ -1,46 +1,39 @@
 package pers.yufiria.craftorithm.ui.editor.vanillasmelting;
 
-import java.util.Locale;
 import crypticlib.ui.display.Icon;
-import crypticlib.ui.display.IconCreator;
-import crypticlib.ui.display.IconDisplay;
 import crypticlib.ui.display.MenuDisplay;
 import crypticlib.ui.display.MenuLayout;
-import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
-import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
-import pers.yufiria.craftorithm.ui.ConversationUtils;
 import pers.yufiria.craftorithm.ui.SmeltingMenuType;
 import pers.yufiria.craftorithm.ui.StoredMenuUtils;
 import pers.yufiria.craftorithm.ui.creator.vanillasmelting.CookingRecipeBookCategoryIcon;
 import pers.yufiria.craftorithm.ui.editor.RecipeEditor;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
-import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
-import pers.yufiria.craftorithm.util.LangUtils;
+import pers.yufiria.craftorithm.ui.icon.NumberInputIcon;
 
-import java.util.Arrays;
-import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
  * 烧炼配方编辑器
  * 熔炉/高炉/烟熏炉/营火共用此类, 差异部分由SmeltingMenuType提供
- * 布局与SmeltingCreator一致，预填充现有配方数据。
- * 使用Conversation修改exp/time，与Creator一致。
- * <p>
- * 材料槽位: 20
- * 结果槽位: 24
- * exp/time通过图标点击触发Conversation修改
  */
 public class SmeltingEditor extends RecipeEditor {
 
+    private static final List<String> LAYOUT = List.of(
+        "B###O###D",
+        "#####FFF#",
+        "##I#AFRK#",
+        "#####FFF#",
+        "##E#G#T##"
+    );
     private static final int INGREDIENT_SLOT = 20;
     private static final int RESULT_SLOT = 24;
 
@@ -67,132 +60,61 @@ public class SmeltingEditor extends RecipeEditor {
         );
         this.display = new MenuDisplay(
             configs.title().value(),
-            new MenuLayout(Arrays.asList(
-                "B###O###D",
-                "#####FFF#",
-                "##I#AFRK#",
-                "#####FFF#",
-                "##E#G#T##"
-            ), () -> {
-                Map<Character, IconCreator> layoutMap = new HashMap<>();
-                layoutMap.put('#', this::getFrameIcon);
-                layoutMap.put('K', () -> getResultSaveAllComponentsIcon(smeltingType.editorConfigs().resultSaveAllComponentsIcon().value()));
-                layoutMap.put('O', () -> getAutoDiscoverIcon(smeltingType.editorConfigs().autoDiscoverIcon().value()));
-                layoutMap.put('A', this::getConfirmIcon);
-                layoutMap.put('E', this::getExpIcon);
-                layoutMap.put('T', this::getTimeIcon);
-                layoutMap.put('F', this::getResultFrameIcon);
-                layoutMap.put('B', () -> getBackIcon(smeltingType.editorConfigs().backIcon().value()));
-                layoutMap.put('G', () -> categoryIcon);
-                layoutMap.put('D', () -> getDeleteIcon(smeltingType.editorConfigs().deleteIcon().value()));
-                return layoutMap;
-            })
+            new MenuLayout(LAYOUT, () -> Map.of(
+                '#', translatableIconCreator(configs.frameIcon()),
+                'K', () -> getResultSaveAllComponentsIcon(configs.resultSaveAllComponentsIcon()),
+                'O', () -> getAutoDiscoverIcon(configs.autoDiscoverIcon()),
+                'A', this::getConfirmIcon,
+                'E', this::getExpIcon,
+                'T', this::getTimeIcon,
+                'F', translatableIconCreator(configs.resultFrameIcon()),
+                'B', () -> getBackIcon(configs.backIcon()),
+                'G', () -> categoryIcon,
+                'D', () -> getDeleteIcon(configs.deleteIcon())
+            ))
         );
     }
 
     @Override
     protected void fillRecipeData(Inventory inventory) {
-        // 填充材料
-        ItemStack source = cookingRecipe.getInput();
-        inventory.setItem(INGREDIENT_SLOT, source.clone());
-        // 填充结果
-        ItemStack result = cookingRecipe.getResult();
-        inventory.setItem(RESULT_SLOT, result.clone());
-
+        inventory.setItem(INGREDIENT_SLOT, cookingRecipe.getInput().clone());
+        inventory.setItem(RESULT_SLOT, cookingRecipe.getResult().clone());
         categoryIcon.setCategory(cookingRecipe.getCategory());
     }
 
-    private Icon getFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(smeltingType.editorConfigs().frameIcon().value()).createIcon();
-    }
-
-    private Icon getResultFrameIcon() {
-        return TranslatableIconParser.INSTANCE.parse(smeltingType.editorConfigs().resultFrameIcon().value()).createIcon();
-    }
-
     private Icon getExpIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(smeltingType.editorConfigs().expIcon().value());
-        return new TranslatableIcon(iconDisplay) {
-            @Override
-            public ItemStack display() {
-                Map<String, String> rm = new HashMap<>();
-                rm.put("<exp>", String.valueOf(exp));
-                setTextReplaceMap(rm);
-                return super.display();
-            }
-
-            @Override
-            public Icon onClick(InventoryClickEvent event) {
-                Player player = (Player) event.getWhoClicked();
-                player.closeInventory();
-                ConversationUtils.startNumberInput(
-                    player,
-                    SmeltingEditor.this,
-                    Languages.COMMAND_CREATE_INPUT_HINT_SMELTING_EXP,
-                    input -> exp = input.floatValue()
-                );
-                return this;
-            }
-        };
+        return NumberInputIcon.fromConfig(
+            smeltingType.editorConfigs().expIcon(),
+            this,
+            "<exp>",
+            () -> String.valueOf(exp),
+            Languages.COMMAND_CREATE_INPUT_HINT_SMELTING_EXP,
+            input -> exp = input.floatValue()
+        );
     }
 
     private Icon getTimeIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(smeltingType.editorConfigs().timeIcon().value());
-        return new TranslatableIcon(iconDisplay) {
-            @Override
-            public ItemStack display() {
-                Map<String, String> rm = new HashMap<>();
-                rm.put("<time>", String.valueOf(time));
-                setTextReplaceMap(rm);
-                return super.display();
-            }
-
-            @Override
-            public Icon onClick(InventoryClickEvent event) {
-                Player player = (Player) event.getWhoClicked();
-                player.closeInventory();
-                ConversationUtils.startNumberInput(
-                    player,
-                    SmeltingEditor.this,
-                    Languages.COMMAND_CREATE_INPUT_HINT_SMELTING_TIME,
-                    input -> time = Math.max(1, input.intValue())
-                );
-                return this;
-            }
-        };
+        return NumberInputIcon.fromConfig(
+            smeltingType.editorConfigs().timeIcon(),
+            this,
+            "<time>",
+            () -> String.valueOf(time),
+            Languages.COMMAND_CREATE_INPUT_HINT_SMELTING_TIME,
+            input -> time = Math.max(1, input.intValue())
+        );
     }
 
     private Icon getConfirmIcon() {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(smeltingType.editorConfigs().confirmIcon().value());
-        TranslatableIcon icon = new TranslatableIcon(iconDisplay);
-        icon.setClickAction(event -> {
+        return createConfirmIcon(smeltingType.editorConfigs().confirmIcon(), event -> {
             Map<Integer, ItemStack> storedItems = StoredMenuUtils.storedItems(event);
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_RESULT, RESULT_SLOT)) return;
+            if (!requireNonAir(event.getWhoClicked(), storedItems, Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS, INGREDIENT_SLOT)) return;
 
-            ItemStack result = storedItems.get(RESULT_SLOT);
-            if (ItemHelper.isAir(result)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
+            NamespacedItemIdStack resultId = resolveValidatedResult(event.getWhoClicked(), storedItems, RESULT_SLOT);
+            if (resultId == null) return;
+            String ingredientId = resolveValidatedIngredient(event.getWhoClicked(), storedItems, INGREDIENT_SLOT);
+            if (ingredientId == null) return;
 
-            ItemStack ingredientItem = storedItems.get(INGREDIENT_SLOT);
-            if (ItemHelper.isAir(ingredientItem)) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            NamespacedItemIdStack resultId = resolveResultId(result);
-            if (resultId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_RESULT);
-                return;
-            }
-
-            String ingredientId = resolveIngredientId(ingredientItem);
-            if (ingredientId == null) {
-                LangUtils.sendLang(event.getWhoClicked(), Languages.MENU_RECIPE_CREATOR_NULL_INGREDIENTS);
-                return;
-            }
-
-            // 保持原有的type不变
             saveEdit((Player) event.getWhoClicked(), configWrapper -> {
                 configWrapper.set("result", resultId.toString());
                 configWrapper.set("ingredient", ingredientId);
@@ -201,7 +123,6 @@ public class SmeltingEditor extends RecipeEditor {
                 configWrapper.set("recipe_book_category", categoryIcon.category().name().toLowerCase(Locale.ROOT));
             });
         });
-        return icon;
     }
 
 }

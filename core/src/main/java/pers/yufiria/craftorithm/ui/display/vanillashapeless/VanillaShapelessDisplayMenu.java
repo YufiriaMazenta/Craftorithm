@@ -1,6 +1,5 @@
 package pers.yufiria.craftorithm.ui.display.vanillashapeless;
 
-import crypticlib.ui.display.Icon;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -13,25 +12,27 @@ import pers.yufiria.craftorithm.ui.icon.IconParser;
 import pers.yufiria.craftorithm.ui.icon.ItemDisplayIcon;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 public class VanillaShapelessDisplayMenu extends RecipeDisplayMenu<ShapelessRecipe> {
 
+    private final List<RecipeChoice> choiceList;
+
     public VanillaShapelessDisplayMenu(@NotNull Player player, ShapelessRecipe recipe) {
         super(player, recipe);
+        this.choiceList = recipe.getChoiceList();
         setDisplay(loadMenuDisplay(
-            VanillaShapelessDisplayConfig.TITLE.value(),
-            VanillaShapelessDisplayConfig.LAYOUT.value(),
-            VanillaShapelessDisplayConfig.ICONS.value()
+            VanillaShapelessDisplayConfig.TITLE,
+            VanillaShapelessDisplayConfig.LAYOUT,
+            VanillaShapelessDisplayConfig.ICONS
         ));
     }
 
     @Override
-    public void preprocessIconWhenUpdateLayout(Integer slot, @NotNull Icon icon) {
-        applyIconType(icon, Map.of(
-            VanillaShapelessDisplayIconParser.ICON_TYPE_INGREDIENT, this::showIngredient
-        ));
+    protected void applyCustomIconType(@NotNull String iconType, @NotNull ItemDisplayIcon itemDisplayIcon) {
+        if (VanillaShapelessDisplayIconParser.ICON_TYPE_INGREDIENT.equals(iconType)) {
+            showIngredient(itemDisplayIcon);
+        }
     }
 
     /**
@@ -41,7 +42,6 @@ public class VanillaShapelessDisplayMenu extends RecipeDisplayMenu<ShapelessReci
         Optional<Object> slotOpt = itemDisplayIcon.getData("ingredient_slot");
         if (slotOpt.isEmpty()) return;
         int ingredientSlot = (int) slotOpt.get();
-        List<RecipeChoice> choiceList = recipe.getChoiceList();
         if (ingredientSlot >= choiceList.size()) return;
         RecipeChoice recipeChoice = choiceList.get(ingredientSlot);
         if (recipeChoice != null) {

@@ -33,11 +33,11 @@ public class RecipeListIcon extends ActionIcon {
 
     @Override
     public ItemStack display() {
-        long count = RecipeManager.INSTANCE.getRecipesByType(recipeType).size();
-        Map<String, String> rm = textReplaceMap();
-        rm.put("<recipe_count>", String.valueOf(count));
-        rm.put("<type_name>", recipeType.typeKey());
-        setTextReplaceMap(rm);
+        int count = RecipeManager.INSTANCE.getRecipesByType(recipeType).size();
+        setTextReplaceMap(Map.of(
+            "<recipe_count>", String.valueOf(count),
+            "<type_name>", recipeType.typeKey()
+        ));
         return super.display();
     }
 

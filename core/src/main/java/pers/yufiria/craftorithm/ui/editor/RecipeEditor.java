@@ -2,30 +2,25 @@ package pers.yufiria.craftorithm.ui.editor;
 
 import crypticlib.CrypticLib;
 import crypticlib.CrypticLibBukkit;
-import crypticlib.chat.BukkitTextProcessor;
 import crypticlib.config.BukkitConfigWrapper;
-import crypticlib.lang.LangManager;
+import crypticlib.config.node.impl.bukkit.ConfigSectionConfig;
 import crypticlib.ui.display.Icon;
 import crypticlib.ui.display.IconDisplay;
-import crypticlib.ui.menu.StoredMenu;
 import org.bukkit.NamespacedKey;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.api.event.RecipeRegisterEvent;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.config.PluginConfigs;
-import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 import pers.yufiria.craftorithm.permission.Permissions;
 import pers.yufiria.craftorithm.recipe.AutoDiscoverHandler;
 import pers.yufiria.craftorithm.recipe.ParsedRecipe;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
-import pers.yufiria.craftorithm.ui.*;
+import pers.yufiria.craftorithm.ui.RecipeStoredMenu;
 import pers.yufiria.craftorithm.ui.icon.StateToggleIcon;
 import pers.yufiria.craftorithm.ui.icon.TranslatableIcon;
 import pers.yufiria.craftorithm.ui.icon.TranslatableIconParser;
@@ -37,21 +32,14 @@ import java.util.function.Consumer;
 
 /**
  * 配方编辑器基类
- * 继承StoredMenu，与RecipeCreator类似的模式，但用于编辑已有配方。
- * 子类在构造时调用fillRecipeData()将现有配方数据预填充到GUI槽位。
+ * 继承 {@link RecipeStoredMenu}，与 {@code RecipeCreator} 共享状态开关、图标缓存和校验逻辑。
  */
-public abstract class RecipeEditor extends StoredMenu implements IngredientIdResolver, ResultIdResolver {
+public abstract class RecipeEditor extends RecipeStoredMenu {
 
     protected final NamespacedKey recipeKey;
     protected final String recipeId;
-    //是否保存结果物品的全部组件, 开启时结果物品会被完整保存到内置物品源, 默认关闭
-    private boolean resultSaveAllComponents = false;
-    //是否在配方书中自动解锁该配方, 配方没写这个键时取 config.yml 的默认值
-    private boolean autoDiscover;
     //配方配置里是否已经写了 auto_discover
-    private boolean autoDiscoverExplicit;
-    //用户是否点过这个开关, 没点过则保存时不改这个键
-    private boolean autoDiscoverTouched;
+    private final boolean autoDiscoverExplicit;
     /**
      * 标记该编辑页面是否初始化,用于首次打开时填充配方内容
      */
@@ -62,24 +50,24 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
         @NotNull NamespacedKey recipeKey,
         @NotNull String recipeId
     ) {
-        super(player);
+        super(player, resolveInitialAutoDiscover(recipeKey));
         this.recipeKey = recipeKey;
         this.recipeId = recipeId;
         BukkitConfigWrapper recipeConfig = RecipeManager.INSTANCE.getRecipeConfigWrapper(recipeKey);
         this.autoDiscoverExplicit = recipeConfig != null && recipeConfig.config().contains(AutoDiscoverHandler.CONFIG_KEY);
-        this.autoDiscover = recipeConfig == null
+    }
+
+    private static boolean resolveInitialAutoDiscover(NamespacedKey recipeKey) {
+        BukkitConfigWrapper recipeConfig = RecipeManager.INSTANCE.getRecipeConfigWrapper(recipeKey);
+        return recipeConfig == null
             ? PluginConfigs.RECIPE_DEFAULT_AUTO_DISCOVER.value()
             : AutoDiscoverHandler.isAutoDiscoverEnabled(recipeConfig.config());
     }
 
     @Override
-    public String parsedMenuTitle() {
-        String title = this.display.title();
-        Player player = this.player().orElse(null);
-        title = LangManager.INSTANCE.replaceLang(title, player);
-        title = title.replace("<recipe_key>", recipeKey.getKey());
-        title = title.replace("<recipe_id>", recipeId);
-        return BukkitTextProcessor.color(BukkitTextProcessor.placeholder(player, title));
+    protected String replaceTitlePlaceholders(String title) {
+        return title.replace("<recipe_key>", recipeKey.getKey())
+            .replace("<recipe_id>", recipeId);
     }
 
     @Override
@@ -93,11 +81,16 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
 
     protected abstract void fillRecipeData(Inventory inventory);
 
+    protected final Icon getResultSaveAllComponentsIcon(@NotNull ConfigSectionConfig configNode) {
+        return createResultSaveAllComponentsIcon(
+            configNode,
+            Languages.MENU_RECIPE_EDITOR_RESULT_SAVE_ALL_COMPONENTS_ENABLED,
+            Languages.MENU_RECIPE_EDITOR_RESULT_SAVE_ALL_COMPONENTS_DISABLED
+        );
+    }
+
     /**
      * 「保存结果物品全部组件」开关按钮
-     * 点击切换开关状态, 开启后保存配方时会把结果物品的全部组件写入内置物品源
-     *
-     * @param config 开关图标的配置
      */
     protected final Icon getResultSaveAllComponentsIcon(@NotNull ConfigurationSection config) {
         return StateToggleIcon.fromConfig(
@@ -110,11 +103,17 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
         );
     }
 
+    protected final Icon getAutoDiscoverIcon(@NotNull ConfigSectionConfig configNode) {
+        return createAutoDiscoverIcon(
+            configNode,
+            Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_ENABLED,
+            Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_DISABLED,
+            () -> autoDiscoverExplicit || autoDiscoverTouched ? null : Languages.MENU_RECIPE_EDITOR_AUTO_DISCOVER_DEFAULT
+        );
+    }
+
     /**
      * 「自动解锁配方书」开关按钮
-     * 点击切换开关状态, 开启后该配方会在玩家的配方书中自动解锁
-     *
-     * @param config 开关图标的配置
      */
     protected final Icon getAutoDiscoverIcon(@NotNull ConfigurationSection config) {
         return StateToggleIcon.fromConfig(
@@ -131,26 +130,29 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
         );
     }
 
+    protected Icon getBackIcon(@NotNull ConfigSectionConfig configNode) {
+        return new BackIcon(TranslatableIconParser.INSTANCE.parseIconDisplay(configNode.value()));
+    }
+
     /**
      * 创建返回按钮图标，从配置中读取外观
-     * 子类调用此方法并传入自己的配置来创建返回按钮
-     *
-     * @param config 返回按钮的配置节
      */
     protected Icon getBackIcon(ConfigurationSection config) {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(config);
-        return new BackIcon(iconDisplay);
+        return new BackIcon(TranslatableIconParser.INSTANCE.parseIconDisplay(config));
+    }
+
+    protected Icon getDeleteIcon(@NotNull ConfigSectionConfig configNode) {
+        return createDeleteIcon(TranslatableIconParser.INSTANCE.parseIconDisplay(configNode.value()));
     }
 
     /**
      * 创建删除按钮图标，从配置中读取外观
-     * 子类调用此方法并传入自己的配置来创建删除按钮
-     * 点击后删除当前编辑的配方及其配置文件
-     *
-     * @param config 删除按钮的配置节
      */
     protected Icon getDeleteIcon(ConfigurationSection config) {
-        IconDisplay iconDisplay = TranslatableIconParser.INSTANCE.parseIconDisplay(config);
+        return createDeleteIcon(TranslatableIconParser.INSTANCE.parseIconDisplay(config));
+    }
+
+    private Icon createDeleteIcon(IconDisplay iconDisplay) {
         return new TranslatableIcon(iconDisplay) {
             @Override
             public Icon onClick(InventoryClickEvent event) {
@@ -170,26 +172,9 @@ public abstract class RecipeEditor extends StoredMenu implements IngredientIdRes
         };
     }
 
-    @Override
-    public @Nullable String resolveIngredientId(@Nullable ItemStack item) {
-        return SimpleIngredientIdResolver.INSTANCE.resolveIngredientId(item);
-    }
-
-    @Override
-    public @Nullable NamespacedItemIdStack resolveResultId(@NotNull ItemStack item) {
-        if (resultSaveAllComponents) {
-            return SaveItemResultIdResolver.INSTANCE.resolveResultId(item);
-        } else {
-            return SimpleResultIdResolver.INSTANCE.resolveResultId(item);
-        }
-    }
-
     /**
      * 保存编辑后的配方。
      * 统一处理「取出配方配置 → 写入字段 → 落盘重载并重新注册 → 关闭菜单 → 发送成功提示」。
-     *
-     * @param player      操作玩家
-     * @param writeFields 写入该配方类型字段的回调; auto_discover 仅在用户点过开关时改写
      */
     protected void saveEdit(@NotNull Player player, @NotNull Consumer<BukkitConfigWrapper> writeFields) {
         BukkitConfigWrapper configWrapper = RecipeManager.INSTANCE.getRecipeConfigWrapper(recipeKey);

@@ -11,50 +11,42 @@ import pers.yufiria.craftorithm.config.menu.display.VanillaSmeltingSmokerDisplay
 import pers.yufiria.craftorithm.ui.display.RecipeDisplayMenu;
 import pers.yufiria.craftorithm.ui.icon.ActionIcon;
 import pers.yufiria.craftorithm.ui.icon.IconParser;
+import pers.yufiria.craftorithm.ui.icon.ItemDisplayIcon;
 
 import java.util.Map;
 
 public class VanillaSmeltingDisplayMenu extends RecipeDisplayMenu<CookingRecipe<?>> {
 
+    private final String rewardExpStr;
+    private final String cookingTimeStr;
+    private final Map<String, String> textReplaceMap;
+
     public VanillaSmeltingDisplayMenu(@NotNull Player player, CookingRecipe<?> recipe) {
         super(player, recipe);
+        this.rewardExpStr = String.valueOf(recipe.getExperience());
+        this.cookingTimeStr = String.valueOf(recipe.getCookingTime());
+        this.textReplaceMap = Map.of("<reward_exp>", rewardExpStr, "<time>", cookingTimeStr);
         switch (recipe) {
-            case FurnaceRecipe furnaceRecipe -> {
-                setDisplay(
-                    loadMenuDisplay(
-                        VanillaSmeltingFurnaceDisplayConfig.TITLE.value(),
-                        VanillaSmeltingFurnaceDisplayConfig.LAYOUT.value(),
-                        VanillaSmeltingFurnaceDisplayConfig.ICONS.value()
-                    )
-                );
-            }
-            case BlastingRecipe blastingRecipe -> {
-                setDisplay(
-                    loadMenuDisplay(
-                        VanillaSmeltingBlastDisplayConfig.TITLE.value(),
-                        VanillaSmeltingBlastDisplayConfig.LAYOUT.value(),
-                        VanillaSmeltingBlastDisplayConfig.ICONS.value()
-                    )
-                );
-            }
-            case SmokingRecipe smokingRecipe -> {
-                setDisplay(
-                    loadMenuDisplay(
-                        VanillaSmeltingSmokerDisplayConfig.TITLE.value(),
-                        VanillaSmeltingSmokerDisplayConfig.LAYOUT.value(),
-                        VanillaSmeltingSmokerDisplayConfig.ICONS.value()
-                    )
-                );
-            }
-            case CampfireRecipe campfireRecipe -> {
-                setDisplay(
-                    loadMenuDisplay(
-                        VanillaSmeltingCampfireDisplayConfig.TITLE.value(),
-                        VanillaSmeltingCampfireDisplayConfig.LAYOUT.value(),
-                        VanillaSmeltingCampfireDisplayConfig.ICONS.value()
-                    )
-                );
-            }
+            case FurnaceRecipe ignored -> setDisplay(loadMenuDisplay(
+                VanillaSmeltingFurnaceDisplayConfig.TITLE,
+                VanillaSmeltingFurnaceDisplayConfig.LAYOUT,
+                VanillaSmeltingFurnaceDisplayConfig.ICONS
+            ));
+            case BlastingRecipe ignored -> setDisplay(loadMenuDisplay(
+                VanillaSmeltingBlastDisplayConfig.TITLE,
+                VanillaSmeltingBlastDisplayConfig.LAYOUT,
+                VanillaSmeltingBlastDisplayConfig.ICONS
+            ));
+            case SmokingRecipe ignored -> setDisplay(loadMenuDisplay(
+                VanillaSmeltingSmokerDisplayConfig.TITLE,
+                VanillaSmeltingSmokerDisplayConfig.LAYOUT,
+                VanillaSmeltingSmokerDisplayConfig.ICONS
+            ));
+            case CampfireRecipe ignored -> setDisplay(loadMenuDisplay(
+                VanillaSmeltingCampfireDisplayConfig.TITLE,
+                VanillaSmeltingCampfireDisplayConfig.LAYOUT,
+                VanillaSmeltingCampfireDisplayConfig.ICONS
+            ));
             default -> throw new IllegalStateException("Unexpected value: " + recipe);
         }
     }
@@ -67,16 +59,20 @@ public class VanillaSmeltingDisplayMenu extends RecipeDisplayMenu<CookingRecipe<
     @Override
     public void preprocessIconWhenUpdateLayout(Integer slot, @NotNull Icon icon) {
         if (icon instanceof ActionIcon actionIcon) {
-            actionIcon.setTextReplaceMap(Map.of("<reward_exp>", recipe.getExperience() + "", "<time>", recipe.getCookingTime() + ""));
+            actionIcon.setTextReplaceMap(textReplaceMap);
         }
-        applyIconType(icon, Map.of(
-            VanillaSmeltingDisplayIconParser.ICON_TYPE_INGREDIENT,
-            itemDisplayIcon -> itemDisplayIcon.setDisplayItem(recipe.getInputChoice().getItemStack())
-        ));
+        super.preprocessIconWhenUpdateLayout(slot, icon);
+    }
+
+    @Override
+    protected void applyCustomIconType(@NotNull String iconType, @NotNull ItemDisplayIcon itemDisplayIcon) {
+        if (VanillaSmeltingDisplayIconParser.ICON_TYPE_INGREDIENT.equals(iconType)) {
+            itemDisplayIcon.setDisplayItem(recipe.getInputChoice().getItemStack());
+        }
     }
 
     protected String replaceExpAndTime(String origin) {
-        return origin.replace("<reward_exp>", recipe.getExperience() + "").replace("<time>", recipe.getCookingTime() + "");
+        return origin.replace("<reward_exp>", rewardExpStr).replace("<time>", cookingTimeStr);
     }
 
     @Override
