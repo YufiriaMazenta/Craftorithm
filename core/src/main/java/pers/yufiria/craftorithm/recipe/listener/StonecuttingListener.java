@@ -14,10 +14,6 @@ import org.bukkit.inventory.StonecutterInventory;
 import org.bukkit.inventory.StonecuttingRecipe;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
-
-import java.util.Optional;
 
 /**
  * 用于处理切石配方相关的事件
@@ -62,15 +58,8 @@ public enum StonecuttingListener implements Listener {
                 return;
             }
 
-            // 物品检查通过后再刷新结果
-            ItemManager.INSTANCE.refreshItem(result, player);
-            //运行结果处理器
-            Optional<ResultProcessors> recipeProcessors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-            recipeProcessors.ifPresent(
-                rules -> {
-                    rules.processItem(inputItem, result, player);
-                }
-            );
+            // 物品检查通过后再刷新结果并运行结果处理器
+            RecipeResultHelper.applyResultProcessing(recipeKey, inputItem, result, player);
             stonecutterInventory.setResult(result);
         });
     }

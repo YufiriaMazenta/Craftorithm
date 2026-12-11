@@ -3,7 +3,6 @@ package pers.yufiria.craftorithm.recipe.listener;
 import crypticlib.listener.EventListener;
 import crypticlib.util.ItemHelper;
 import org.bukkit.NamespacedKey;
-import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -13,12 +12,7 @@ import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.SmithingInventory;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 import pers.yufiria.craftorithm.util.EventUtils;
-
-import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 
 @EventListener
 public enum SmithingListener implements Listener {
@@ -52,26 +46,17 @@ public enum SmithingListener implements Listener {
             return;
         }
 
-        AtomicReference<ItemStack> result = new AtomicReference<>(event.getResult());
-        if (ItemHelper.isAir(result.get())) {
+        ItemStack result = event.getResult();
+        if (ItemHelper.isAir(result)) {
             //如果结果是air,如果接着往下设置,会报错
             return;
         }
 
-        ItemManager.INSTANCE.refreshItem(result.get(), EventUtils.getViewer(event).orElse(null));
+        // 锻造配方的source是基础槽位的物品
+        RecipeResultHelper.applyResultProcessing(recipeKey, inventory.getItem(1), result, EventUtils.getViewerOrNull(event));
 
-        // 运行结果处理器
-        Optional<ResultProcessors> recipeProcessors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-        Player processorPlayer = EventUtils.getViewer(event).orElse(null);
-        recipeProcessors.ifPresent(
-            rules -> {
-                ItemStack base = inventory.getItem(1);
-                rules.processItem(base, result.get(), processorPlayer);
-            }
-        );
-
-        event.setResult(result.get());
-        inventory.setResult(result.get());
+        event.setResult(result);
+        inventory.setResult(result);
     }
 
 }

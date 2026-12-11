@@ -25,13 +25,10 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 @EventListener
@@ -79,11 +76,8 @@ public enum SmeltingListener implements Listener {
             return;
         }
         ItemStack result = event.getResult();
-        // 重新从物品源获取物品, 刷新结果的组件
-        ItemManager.INSTANCE.refreshItem(result, null);
-        // 运行结果处理器（烧炼配方的source是输入物品）
-        Optional<ResultProcessors> processors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-        processors.ifPresent(p -> p.processItem(event.getSource(), result, null));
+        // 烧炼配方的source是输入物品
+        RecipeResultHelper.applyResultProcessing(recipeKey, event.getSource(), result, null);
         event.setResult(result);
     }
 
@@ -126,11 +120,8 @@ public enum SmeltingListener implements Listener {
             return;
         }
         ItemStack result = event.getResult();
-        // 重新从物品源获取物品, 刷新结果的组件
-        ItemManager.INSTANCE.refreshItem(result, null);
-        // 运行结果处理器（营火配方没有sourceItem）
-        Optional<ResultProcessors> processors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-        processors.ifPresent(p -> p.processItem(null, result, null));
+        // 营火配方没有sourceItem
+        RecipeResultHelper.applyResultProcessing(recipeKey, null, result, null);
         event.setResult(result);
     }
 

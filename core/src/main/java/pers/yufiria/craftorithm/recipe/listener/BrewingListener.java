@@ -14,8 +14,6 @@ import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.recipe.register.BrewingRecipeRegistrar;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -95,11 +93,8 @@ public enum BrewingListener implements Listener {
                         }
                     }
 
-                    //重新从物品源获取物品, 刷新结果的组件
-                    ItemManager.INSTANCE.refreshItem(result, null);
-                    // 运行结果处理器（酿造配方的source是输入物品）
-                    Optional<ResultProcessors> processors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-                    processors.ifPresent(p -> p.processItem(input, result, null));
+                    // 酿造配方的source是输入物品
+                    RecipeResultHelper.applyResultProcessing(recipeKey, input, result, null);
                 }
             }
             results.set(i, result);

@@ -2,7 +2,6 @@ package pers.yufiria.craftorithm.recipe.listener;
 
 import crypticlib.listener.EventListener;
 import org.bukkit.NamespacedKey;
-import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -12,11 +11,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 import pers.yufiria.craftorithm.util.EventUtils;
-
-import java.util.Optional;
 
 @EventListener
 public enum CraftingListener implements Listener {
@@ -51,12 +46,8 @@ public enum CraftingListener implements Listener {
 
     private void processResultItem(PrepareItemCraftEvent event, ItemStack item, NamespacedKey recipeKey) {
         ItemStack result = item.clone();
-        // 重新从物品源获取物品, 刷新结果的组件
-        ItemManager.INSTANCE.refreshItem(result, EventUtils.getViewer(event).orElse(null));
-        // 处理结果处理器（工作台配方没有sourceItem）
-        Optional<ResultProcessors> processors = ResultProcessorManager.INSTANCE.getRecipeProcessors(recipeKey);
-        Player processorPlayer = EventUtils.getViewer(event).orElse(null);
-        processors.ifPresent(p -> p.processItem(null, result, processorPlayer));
+        // 工作台配方没有sourceItem
+        RecipeResultHelper.applyResultProcessing(recipeKey, null, result, EventUtils.getViewerOrNull(event));
         event.getInventory().setResult(result);
     }
 

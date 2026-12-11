@@ -135,11 +135,12 @@ public class EventUtils {
     }
 
     public static Optional<Player> getViewer(InventoryEvent event) {
+        return Optional.ofNullable(getViewerOrNull(event));
+    }
+
+    public static @Nullable Player getViewerOrNull(InventoryEvent event) {
         HumanEntity viewing = InventoryViewHelper.getViewingPlayer(InventoryViewHelper.getInventoryView(event));
-        if (viewing instanceof Player player) {
-            return Optional.of(player);
-        }
-        return Optional.empty();
+        return viewing instanceof Player player ? player : null;
     }
 
 }

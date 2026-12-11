@@ -23,9 +23,8 @@ import pers.yufiria.craftorithm.config.PluginConfigs;
 import pers.yufiria.craftorithm.item.ItemManager;
 import pers.yufiria.craftorithm.item.NamespacedItemIdStack;
 import pers.yufiria.craftorithm.fakeresult.FakeResultDataHandler;
+import pers.yufiria.craftorithm.recipe.listener.RecipeResultHelper;
 import pers.yufiria.craftorithm.recipe.worldcondition.WorldConditionHandler;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessorManager;
-import pers.yufiria.craftorithm.resultprocessor.ResultProcessors;
 import pers.yufiria.craftorithm.trigger.TriggerContext;
 import pers.yufiria.craftorithm.trigger.listener.AnvilTriggerHandler;
 import pers.yufiria.craftorithm.util.EventUtils;
@@ -117,16 +116,8 @@ public enum AnvilRecipeHandler implements Listener {
 
         ItemStack result = anvilRecipe.getResult();
 
-        //刷新结果
-        ItemManager.INSTANCE.refreshItem(result, player);
-
-        //处理结果处理器
-        Optional<ResultProcessors> recipeProcessors = ResultProcessorManager.INSTANCE.getRecipeProcessors(anvilRecipe.getKey());
-        recipeProcessors.ifPresent(
-            rules -> {
-                rules.processItem(base, result, player);
-            }
-        );
+        //刷新结果并处理结果处理器
+        RecipeResultHelper.applyResultProcessing(anvilRecipe.getKey(), base, result, player);
 
         if (preview.supportFakeResult() && !ItemHelper.isAir(result)) {
             preview.updateAnvilPreview(player.getUniqueId(), anvilRecipe.getKey());
