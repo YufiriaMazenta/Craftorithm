@@ -124,11 +124,8 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
                     }
                     return;
                 }
-                sourcePdc.getKeys().forEach(k -> {
-                    if (!resultPdc.has(k)) {
-                        copyKnownValue(sourcePdc, resultPdc, k);
-                    }
-                });
+                //不覆盖结果物品已有的数据, 自定义PersistentDataType也一并搬运
+                sourcePdc.copyTo(resultPdc, false);
             });
         });
     }
@@ -226,32 +223,6 @@ public enum CustomPersistentDataProcessorFactory implements ComponentProcessorFa
         Z value = from.get(key, type);
         if (value != null) {
             to.set(key, type, value);
-        }
-    }
-
-    private void copyKnownValue(PersistentDataContainer from, PersistentDataContainer to, NamespacedKey key) {
-        if (from.has(key, PersistentDataType.STRING)) {
-            to.set(key, PersistentDataType.STRING, from.get(key, PersistentDataType.STRING));
-        } else if (from.has(key, PersistentDataType.INTEGER)) {
-            to.set(key, PersistentDataType.INTEGER, from.get(key, PersistentDataType.INTEGER));
-        } else if (from.has(key, PersistentDataType.LONG)) {
-            to.set(key, PersistentDataType.LONG, from.get(key, PersistentDataType.LONG));
-        } else if (from.has(key, PersistentDataType.DOUBLE)) {
-            to.set(key, PersistentDataType.DOUBLE, from.get(key, PersistentDataType.DOUBLE));
-        } else if (from.has(key, PersistentDataType.FLOAT)) {
-            to.set(key, PersistentDataType.FLOAT, from.get(key, PersistentDataType.FLOAT));
-        } else if (from.has(key, PersistentDataType.BYTE)) {
-            to.set(key, PersistentDataType.BYTE, from.get(key, PersistentDataType.BYTE));
-        } else if (from.has(key, PersistentDataType.BOOLEAN)) {
-            to.set(key, PersistentDataType.BOOLEAN, from.get(key, PersistentDataType.BOOLEAN));
-        } else if (from.has(key, PersistentDataType.BYTE_ARRAY)) {
-            to.set(key, PersistentDataType.BYTE_ARRAY, from.get(key, PersistentDataType.BYTE_ARRAY));
-        } else if (from.has(key, PersistentDataType.INTEGER_ARRAY)) {
-            to.set(key, PersistentDataType.INTEGER_ARRAY, from.get(key, PersistentDataType.INTEGER_ARRAY));
-        } else if (from.has(key, PersistentDataType.LONG_ARRAY)) {
-            to.set(key, PersistentDataType.LONG_ARRAY, from.get(key, PersistentDataType.LONG_ARRAY));
-        } else if (from.has(key, PersistentDataType.TAG_CONTAINER)) {
-            to.set(key, PersistentDataType.TAG_CONTAINER, from.get(key, PersistentDataType.TAG_CONTAINER));
         }
     }
 
