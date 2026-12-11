@@ -15,6 +15,16 @@ public record BukkitCraftingInput(List<ItemStack> items, int width, int height, 
      */
     @Deprecated
     public BukkitCraftingInput(List<ItemStack> items, int width, int height) {
-        this(items, width, height, (int) items.stream().filter(it -> !ItemHelper.isAir(it)).count());
+        this(items, width, height, countNonAir(items));
+    }
+
+    private static int countNonAir(List<ItemStack> items) {
+        int count = 0;
+        for (int i = 0, size = items.size(); i < size; i++) {
+            if (!ItemHelper.isAir(items.get(i))) {
+                count++;
+            }
+        }
+        return count;
     }
 }

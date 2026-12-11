@@ -17,20 +17,21 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeMap;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
-import org.bukkit.entity.Player;
 import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.craftbukkit.inventory.CraftRecipe;
 import org.bukkit.craftbukkit.inventory.CraftTransmuteRecipe;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.TransmuteRecipe;
+import org.jetbrains.annotations.Nullable;
 import org.spigotmc.AsyncCatcher;
-import pers.yufiria.craftorithm.recipe.nms.NmsRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.nms.RecipeTableSession;
+import pers.yufiria.craftorithm.recipe.nms.SessionBackedRecipeAccessor;
 import pers.yufiria.craftorithm.recipe.sync.RecipeSyncManager;
 
 @LifecycleTaskConfig(schedules = @LifecycleSchedule(phase = LifecyclePhase.LOAD))
-public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask {
+public enum NmsRecipeAccessor260200 implements SessionBackedRecipeAccessor<RecipeHolder<?>, Object>, LifecycleTask {
 
     INSTANCE;
 
@@ -43,27 +44,17 @@ public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask 
     ));
 
     @Override
-    public RegisterResult registerRecipe(Recipe bukkitRecipe, boolean sync2Client) {
-        if (bukkitRecipe instanceof CraftRecipe craftRecipe) {
-            craftRecipe.addToRecipeManager();
-            return RegisterResult.SUCCESS;
-        }
-        RecipeHolder<?> recipeHolder;
+    public RecipeTableSession<RecipeHolder<?>> recipeTable() {
+        return RECIPE_TABLE.get();
+    }
+
+    @Override
+    public @Nullable RecipeHolder<?> toNmsRecipe(Recipe bukkitRecipe) {
         if (bukkitRecipe instanceof TransmuteRecipe transmuteRecipe) {
-            recipeHolder = toTransmuteHolder(transmuteRecipe);
-        } else {
-            //只借转换, 不写表
-            recipeHolder = NmsRecipeAccessor260100.toRecipeHolder(bukkitRecipe);
+            return toTransmuteHolder(transmuteRecipe);
         }
-        if (recipeHolder == null) {
-            return RegisterResult.UNSUPPORTED_RECIPE_TYPE;
-        }
-        AsyncCatcher.catchOp("Recipe Add");
-        RECIPE_TABLE.get().add(recipeHolder);
-        if (sync2Client) {
-            RecipeSyncManager.INSTANCE.onRecipesChanged();
-        }
-        return RegisterResult.SUCCESS;
+        //只借转换, 不写表
+        return NmsRecipeAccessor260100.toRecipeHolder(bukkitRecipe);
     }
 
     private static RecipeHolder<?> toTransmuteHolder(TransmuteRecipe transmuteRecipe) {
@@ -86,22 +77,22 @@ public enum NmsRecipeAccessor260200 implements NmsRecipeAccessor, LifecycleTask 
     }
 
     @Override
-    public boolean unregisterRecipe(NamespacedKey recipeKey, boolean sync2Client) {
-        boolean removed = RECIPE_TABLE.get().remove(CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey));
-        if (removed && sync2Client) {
-            RecipeSyncManager.INSTANCE.onRecipesChanged();
+    public Object toNmsKey(NamespacedKey recipeKey) {
+        return CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey);
+    }
+
+    @Override
+    public boolean tryRegisterCraftRecipe(Recipe bukkitRecipe) {
+        if (bukkitRecipe instanceof CraftRecipe craftRecipe) {
+            craftRecipe.addToRecipeManager();
+            return true;
         }
-        return removed;
+        return false;
     }
 
     @Override
-    public void startRecipeUpdate() {
-        RECIPE_TABLE.get().start();
-    }
-
-    @Override
-    public void endRecipeUpdate() {
-        RECIPE_TABLE.get().end();
+    public void checkMainThread(String opName) {
+        AsyncCatcher.catchOp(opName);
     }
 
     @Override

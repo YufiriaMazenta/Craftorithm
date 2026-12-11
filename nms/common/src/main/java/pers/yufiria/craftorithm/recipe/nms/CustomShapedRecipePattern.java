@@ -1,20 +1,22 @@
 package pers.yufiria.craftorithm.recipe.nms;
 
+import crypticlib.util.ItemHelper;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
-import pers.yufiria.craftorithm.util.IngredientUtils;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 
 /**
- * 有序配方的通用实现：包含形状、材料等信息
+ * 有序配方的通用实现：包含形状、材料与占槽位掩码
  * <p>
- * 各版本的配方实现只需要把 NMS 的合成输入内容转换为 Bukkit 物品列表
- * 匹配逻辑（1.20 ~ 1.20.5 的滑动匹配与 1.21 起的精确匹配）统一在这里
+ * 匹配时先比较维度、非空数量与占槽位掩码，全部通过后才逐格测试材料。
+ * 掩码用单个 int 表示，合成格最大 3×3，不会超出 31 个槽位。
  */
 public class CustomShapedRecipePattern {
 
@@ -24,12 +26,57 @@ public class CustomShapedRecipePattern {
     protected final List<Optional<RecipeChoice>> ingredients;
     protected final boolean symmetrical;
 
+    private final @Nullable RecipeChoice[] choices;
+    private final @Nullable RecipeChoice[] mirroredChoices;
+    private final int occupiedMask;
+    private final int mirroredOccupiedMask;
+
     public CustomShapedRecipePattern(int width, int height, List<Optional<RecipeChoice>> ingredients) {
         this.width = width;
         this.height = height;
-        this.ingredientCount = (int) ingredients.stream().flatMap(Optional::stream).count();
         this.ingredients = ingredients;
-        this.symmetrical = isSymmetrical(width, height, ingredients);
+        this.choices = toChoiceArray(ingredients);
+        int size = choices.length;
+        int count = 0;
+        int mask = 0;
+        for (int i = 0; i < size; i++) {
+            if (choices[i] != null) {
+                count++;
+                mask |= (1 << i);
+            }
+        }
+        this.ingredientCount = count;
+        this.occupiedMask = mask;
+        this.symmetrical = computeSymmetrical(width, height, choices);
+
+        if (this.symmetrical) {
+            this.mirroredChoices = choices;
+            this.mirroredOccupiedMask = mask;
+        } else {
+            RecipeChoice[] mirrored = new RecipeChoice[size];
+            int mMask = 0;
+            for (int row = 0; row < height; row++) {
+                int rowOffset = row * width;
+                for (int col = 0; col < width; col++) {
+                    RecipeChoice c = choices[(width - 1 - col) + rowOffset];
+                    int dst = col + rowOffset;
+                    mirrored[dst] = c;
+                    if (c != null) {
+                        mMask |= (1 << dst);
+                    }
+                }
+            }
+            this.mirroredChoices = mirrored;
+            this.mirroredOccupiedMask = mMask;
+        }
+    }
+
+    private static @Nullable RecipeChoice[] toChoiceArray(List<Optional<RecipeChoice>> ingredients) {
+        RecipeChoice[] arr = new RecipeChoice[ingredients.size()];
+        for (int i = 0; i < arr.length; i++) {
+            arr[i] = ingredients.get(i).orElse(null);
+        }
+        return arr;
     }
 
     /**
@@ -40,21 +87,18 @@ public class CustomShapedRecipePattern {
         return new CustomShapedRecipePattern(shape.width(), shape.height(), shape.ingredients());
     }
 
-    private static <T> boolean isSymmetrical(int width, int height, List<T> list) {
-        if (width != 1) {
-            int var3 = width / 2;
-
-            for (int var4 = 0; var4 < height; ++var4) {
-                for (int var5 = 0; var5 < var3; ++var5) {
-                    int var6 = width - 1 - var5;
-                    T var7 = list.get(var5 + var4 * width);
-                    T var8 = list.get(var6 + var4 * width);
-                    if (!var7.equals(var8)) {
-                        return false;
-                    }
+    private static boolean computeSymmetrical(int width, int height, @Nullable RecipeChoice[] choices) {
+        if (width <= 1) {
+            return true;
+        }
+        int half = width / 2;
+        for (int row = 0; row < height; row++) {
+            int rowOffset = row * width;
+            for (int col = 0; col < half; col++) {
+                if (!Objects.equals(choices[rowOffset + col], choices[rowOffset + (width - 1 - col)])) {
+                    return false;
                 }
             }
-
         }
         return true;
     }
@@ -79,18 +123,41 @@ public class CustomShapedRecipePattern {
         return symmetrical;
     }
 
+    public boolean matchesDimensions(int inputWidth, int inputHeight, int inputIngredientCount) {
+        return inputIngredientCount == ingredientCount && inputWidth == width && inputHeight == height;
+    }
+
     /**
-     * 1.20 ~ 1.20.5 的匹配方式：在合成格内滑动寻找匹配位置，每个位置先按镜像再按正向匹配
-     *
-     * @param inputItems 行优先展开的 Bukkit 合成格物品
+     * 1.20 ~ 1.20.5 的 Bukkit 列表匹配方式：先统计非空数量与占槽掩码，再在合成格内滑动寻找匹配位置
      */
     public boolean matchesBefore1_21(List<ItemStack> inputItems, int inputWidth, int inputHeight) {
-        for (int offsetX = 0; offsetX <= inputWidth - width; offsetX++) {
-            for (int offsetY = 0; offsetY <= inputHeight - height; offsetY++) {
-                if (matchesBefore1_21(inputItems, inputWidth, inputHeight, offsetX, offsetY, true)) {
+        if (inputWidth < width || inputHeight < height) {
+            return false;
+        }
+        int inputSize = inputWidth * inputHeight;
+        int count = 0;
+        int inputMask = 0;
+        for (int i = 0; i < inputSize; i++) {
+            if (!ItemHelper.isAir(inputItems.get(i))) {
+                count++;
+                inputMask |= (1 << i);
+            }
+        }
+        if (count != ingredientCount) {
+            return false;
+        }
+        if (ingredientCount == 0) {
+            return true;
+        }
+        for (int offsetY = 0; offsetY <= inputHeight - height; offsetY++) {
+            for (int offsetX = 0; offsetX <= inputWidth - width; offsetX++) {
+                if (shiftedMask(choices, inputWidth, offsetX, offsetY) == inputMask
+                    && matchesBefore1_21List(inputItems, inputWidth, inputHeight, offsetX, offsetY, choices)) {
                     return true;
                 }
-                if (matchesBefore1_21(inputItems, inputWidth, inputHeight, offsetX, offsetY, false)) {
+                if (!symmetrical
+                    && shiftedMask(mirroredChoices, inputWidth, offsetX, offsetY) == inputMask
+                    && matchesBefore1_21List(inputItems, inputWidth, inputHeight, offsetX, offsetY, mirroredChoices)) {
                     return true;
                 }
             }
@@ -99,21 +166,84 @@ public class CustomShapedRecipePattern {
     }
 
     /**
-     * 1.21 起的匹配方式
-     *
-     * @param inputItems 行优先展开的 Bukkit 合成格物品
+     * 1.21 起的 Bukkit 列表匹配方式：维度与非空数量一致后比较占槽掩码，掩码不匹配时直接结束
      */
     public boolean matchesSince1_21(List<ItemStack> inputItems, int inputWidth, int inputHeight, int inputIngredientCount) {
-        if (inputIngredientCount != ingredientCount) {
+        if (!matchesDimensions(inputWidth, inputHeight, inputIngredientCount)) {
             return false;
         }
-        if (inputWidth != width || inputHeight != height) {
-            return false;
-        }
-        if (!symmetrical && matchesSince1_21(inputItems, inputWidth, true)) {
+        if (ingredientCount == 0) {
             return true;
         }
-        return matchesSince1_21(inputItems, inputWidth, false);
+        int inputMask = 0;
+        for (int i = 0; i < choices.length; i++) {
+            if (!ItemHelper.isAir(inputItems.get(i))) {
+                inputMask |= (1 << i);
+            }
+        }
+        boolean tryNormal = (inputMask == occupiedMask);
+        boolean tryMirrored = !symmetrical && (inputMask == mirroredOccupiedMask);
+        if (!tryNormal && !tryMirrored) {
+            return false;
+        }
+        if (tryNormal && matchesSince1_21List(inputItems, choices)) {
+            return true;
+        }
+        return tryMirrored && matchesSince1_21List(inputItems, mirroredChoices);
+    }
+
+    /**
+     * 把配方占槽掩码按偏移量平移到输入网格的坐标系
+     */
+    private int shiftedMask(@Nullable RecipeChoice[] patternChoices, int inputWidth, int offsetX, int offsetY) {
+        int mask = 0;
+        for (int row = 0; row < height; row++) {
+            int pRowOffset = row * width;
+            int gRowOffset = (row + offsetY) * inputWidth + offsetX;
+            for (int col = 0; col < width; col++) {
+                if (patternChoices[pRowOffset + col] != null) {
+                    mask |= (1 << (gRowOffset + col));
+                }
+            }
+        }
+        return mask;
+    }
+
+    private boolean matchesBefore1_21List(
+        List<ItemStack> inputItems,
+        int inputWidth,
+        int inputHeight,
+        int offsetX,
+        int offsetY,
+        @Nullable RecipeChoice[] patternChoices
+    ) {
+        for (int row = 0; row < inputHeight; row++) {
+            int pRow = row - offsetY;
+            int gRowOffset = row * inputWidth;
+            for (int col = 0; col < inputWidth; col++) {
+                int pCol = col - offsetX;
+                RecipeChoice choice = (pCol >= 0 && pRow >= 0 && pCol < width && pRow < height)
+                    ? patternChoices[pRow * width + pCol]
+                    : null;
+                if (!testChoice(choice, inputItems.get(gRowOffset + col))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean matchesSince1_21List(List<ItemStack> inputItems, @Nullable RecipeChoice[] patternChoices) {
+        for (int i = 0; i < patternChoices.length; i++) {
+            if (!testChoice(patternChoices[i], inputItems.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean testChoice(@Nullable RecipeChoice choice, ItemStack item) {
+        return choice == null ? ItemHelper.isAir(item) : choice.test(item);
     }
 
     /**
@@ -141,9 +271,9 @@ public class CustomShapedRecipePattern {
      */
     public void applyIngredients(BiConsumer<Character, RecipeChoice> ingredientSetter) {
         char ingredientKey = 'a';
-        for (Optional<RecipeChoice> ingredient : ingredients) {
-            if (ingredient.isPresent()) {
-                ingredientSetter.accept(ingredientKey, ingredient.get());
+        for (RecipeChoice choice : choices) {
+            if (choice != null) {
+                ingredientSetter.accept(ingredientKey, choice);
             }
             ingredientKey++;
         }
@@ -163,40 +293,6 @@ public class CustomShapedRecipePattern {
             filteredShape[row] = filteredLine.toString();
         }
         return filteredShape;
-    }
-
-    private boolean matchesBefore1_21(List<ItemStack> inputItems, int inputWidth, int inputHeight,
-                                      int offsetX, int offsetY, boolean mirrored) {
-        for (int column = 0; column < inputWidth; column++) {
-            for (int row = 0; row < inputHeight; row++) {
-                int patternColumn = column - offsetX;
-                int patternRow = row - offsetY;
-                Optional<RecipeChoice> ingredient = Optional.empty();
-                if (patternColumn >= 0 && patternRow >= 0 && patternColumn < width && patternRow < height) {
-                    ingredient = ingredients.get(ingredientIndex(patternColumn, patternRow, mirrored));
-                }
-                if (!IngredientUtils.testOptionalChoice(ingredient, inputItems.get(column + row * inputWidth))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private boolean matchesSince1_21(List<ItemStack> inputItems, int inputWidth, boolean mirrored) {
-        for (int row = 0; row < height; row++) {
-            for (int column = 0; column < width; column++) {
-                Optional<RecipeChoice> ingredient = ingredients.get(ingredientIndex(column, row, mirrored));
-                if (!IngredientUtils.testOptionalChoice(ingredient, inputItems.get(column + row * inputWidth))) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private int ingredientIndex(int column, int row, boolean mirrored) {
-        return mirrored ? width - column - 1 + row * width : column + row * width;
     }
 
 }
