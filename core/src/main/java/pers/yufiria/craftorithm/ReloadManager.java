@@ -18,10 +18,12 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import pers.yufiria.craftorithm.hook.item.ItemPluginHookManager;
 
 /**
  * 插件重载管理: 所有重载请求的统一入口, 负责重载队列、代际状态与重载收尾汇合
@@ -38,6 +40,9 @@ public enum ReloadManager {
     //代际锁与计数: 每轮重载递增, 供超时回调与收尾任务判定自己是否仍属当前轮
     private final Object reloadLock = new Object();
     private volatile long reloadGeneration;
+    //首次重载开始前的物品插件就绪等待状态, reloadPlugin与finishFirstReloadGate均在主线程执行
+    private boolean firstReloadStarted = false;
+    private volatile @Nullable Object gateToken = null;
 
     /**
      * 每轮重载开始时由主类的whenReload回调触发(此时reloadConfig已执行完成):
@@ -132,14 +137,86 @@ public enum ReloadManager {
      * 已经处于重载中或存在排队的重载时, 本次请求进入队列, 在当前重载完成后依次执行
      *
      * @param reloader 重载发起者
-     * @return true表示立即开始了重载, false表示已进入排队等待
+     * @return true表示立即开始了重载, false表示已进入排队等待或首次加载正在等待物品插件就绪
      */
     public boolean reloadPlugin(CommandSender reloader) {
         if (reloading.get() || !pendingReloads.isEmpty()) {
             pendingReloads.addLast(reloader);
             return false;
         }
+        if (!firstReloadStarted) {
+            return beginFirstReload(reloader);
+        }
         return startReload(reloader);
+    }
+
+    private boolean beginFirstReload(CommandSender reloader) {
+        ItemPluginHookManager.ItemHookReadiness readiness = ItemPluginHookManager.INSTANCE.itemHookReadiness();
+        if (readiness.unreadyPluginNames().isEmpty()) {
+            boolean started = startReload(reloader);
+            firstReloadStarted = started;
+            return started;
+        }
+        firstReloadStarted = true;
+        reloading.set(true);
+        CrypticLib.info("Waiting for item plugins to finish loading: " + readiness.unreadyPluginNames());
+        Object token = new Object();
+        gateToken = token;
+        readiness.all()
+            .orTimeout(PluginConfigs.ITEM_HOOK_READY_TIMEOUT_SECONDS.value(), TimeUnit.SECONDS)
+            .whenComplete((ignored, throwable) ->
+                CrypticLibBukkit.scheduler().submit(
+                    () -> finishFirstReloadGate(token, reloader, readiness, throwable)
+                )
+            );
+        return false;
+    }
+
+    private void finishFirstReloadGate(
+        Object token,
+        CommandSender reloader,
+        ItemPluginHookManager.ItemHookReadiness readiness,
+        @Nullable Throwable throwable
+    ) {
+        if (gateToken != token) {
+            return;
+        }
+        gateToken = null;
+        if (throwable != null) {
+            Throwable cause = throwable instanceof CompletionException && throwable.getCause() != null
+                ? throwable.getCause()
+                : throwable;
+            if (cause instanceof TimeoutException) {
+                CrypticLib.error("Timed out waiting for item plugins to finish loading: " + readiness.unreadyPluginNames());
+            } else {
+                CrypticLib.error("Unexpected error while waiting for item plugins to finish loading", cause);
+            }
+        }
+        if (!startReload(reloader)) {
+            firstReloadStarted = false;
+            synchronized (reloadLock) {
+                reloading.set(false);
+                reloadSenderUuid = null;
+            }
+            drainPendingReload();
+        }
+    }
+
+    /**
+     * 插件禁用时使首次加载的等待失效，避免关服过程中被迟到的回调启动重载
+     */
+    void onDisable() {
+        gateToken = null;
+        firstReloadStarted = false;
+        pendingReloads.clear();
+        synchronized (reloadLock) {
+            reloading.set(false);
+            reloadSenderUuid = null;
+        }
+        if (reloadTimeoutCallback != null) {
+            reloadTimeoutCallback.cancel();
+            reloadTimeoutCallback = null;
+        }
     }
 
     private boolean startReload(CommandSender reloader) {
