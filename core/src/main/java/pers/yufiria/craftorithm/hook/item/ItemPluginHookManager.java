@@ -83,7 +83,7 @@ public enum ItemPluginHookManager implements LifecycleTask {
                 continue;
             }
             try {
-                CompletableFuture<Void> loadedFuture = itemPluginHook.pluginDataLoaded();
+                CompletableFuture<Void> loadedFuture = itemPluginHook.pluginDataInitialized();
                 if (loadedFuture != null) {
                     futures.put(hookPluginName, loadedFuture);
                 }

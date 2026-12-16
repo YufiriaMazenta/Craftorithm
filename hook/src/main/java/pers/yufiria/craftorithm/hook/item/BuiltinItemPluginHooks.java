@@ -34,7 +34,7 @@ public enum BuiltinItemPluginHooks implements LifecycleTask {
             () -> ItemsAdderItemProvider.INSTANCE
         ) {
             @Override
-            public CompletableFuture<Void> pluginDataLoaded() {
+            public CompletableFuture<Void> pluginDataInitialized() {
                 return ItemsAdderLoadState.INSTANCE.readyFuture();
             }
         });

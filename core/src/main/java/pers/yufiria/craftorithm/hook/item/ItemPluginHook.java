@@ -18,10 +18,10 @@ public interface ItemPluginHook extends PluginHook, LifecycleTask {
     }
 
     /**
-     * 插件的数据是否加载完毕，用于处理一些异步加载数据的插件在插件第一次初始化时还没有加载完毕导致无法找到物品的情况
+     * 插件的数据是否初始化完毕，用于处理一些异步加载数据的插件在插件第一次初始化时还没有加载完毕导致无法找到物品的情况
      * 默认为立即完成
      */
-    default CompletableFuture<Void> pluginDataLoaded() {
+    default CompletableFuture<Void> pluginDataInitialized() {
         return CompletableFuture.completedFuture(null);
     }
 
