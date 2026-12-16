@@ -30,9 +30,14 @@ public enum BuiltinItemPluginHooks implements LifecycleTask {
         register("EcoItems", () -> EcoItemsItemProvider.INSTANCE);
         register("EmakiItem", () -> EmakiItemItemProvider.INSTANCE);
         register("ExecutableItems", () -> ExecutableItemsItemProvider.INSTANCE);
-        register("ItemsAdder",
-            () -> ItemsAdderItemProvider.INSTANCE,
-            ItemsAdderLoadState.INSTANCE::readyFuture);
+        register(new LazyItemPluginHook("ItemsAdder",
+            () -> ItemsAdderItemProvider.INSTANCE
+        ) {
+            @Override
+            public CompletableFuture<Void> pluginDataLoaded() {
+                return ItemsAdderLoadState.INSTANCE.readyFuture();
+            }
+        });
         register("MMOItems", () -> MMOItemsItemProvider.INSTANCE);
         register("MythicMobs", () -> MythicMobsItemProvider.INSTANCE);
         register("NeigeItems", () -> NeigeItemsItemProvider.INSTANCE);
@@ -45,24 +50,22 @@ public enum BuiltinItemPluginHooks implements LifecycleTask {
     }
 
     private static void register(String pluginName, Supplier<ItemProvider> providerSupplier) {
-        register(pluginName, providerSupplier, () -> CompletableFuture.completedFuture(null));
+        ItemPluginHookManager.INSTANCE.addItemPluginHook(new LazyItemPluginHook(pluginName, providerSupplier));
     }
 
-    private static void register(String pluginName, Supplier<ItemProvider> providerSupplier, Supplier<CompletableFuture<Void>> loadedFutureSupplier) {
-        ItemPluginHookManager.INSTANCE.addItemPluginHook(new LazyItemPluginHook(pluginName, providerSupplier, loadedFutureSupplier));
+    private static void register(ItemPluginHook itemPluginHook) {
+        ItemPluginHookManager.INSTANCE.addItemPluginHook(itemPluginHook);
     }
 
-    private static final class LazyItemPluginHook implements ItemPluginHook {
+    private static class LazyItemPluginHook implements ItemPluginHook {
 
         private final String pluginName;
         private final Supplier<ItemProvider> providerSupplier;
-        private final Supplier<CompletableFuture<Void>> loadedFutureSupplier;
         private volatile ItemProvider provider;
 
-        private LazyItemPluginHook(String pluginName, Supplier<ItemProvider> providerSupplier, Supplier<CompletableFuture<Void>> loadedFutureSupplier) {
+        private LazyItemPluginHook(String pluginName, Supplier<ItemProvider> providerSupplier) {
             this.pluginName = pluginName;
             this.providerSupplier = providerSupplier;
-            this.loadedFutureSupplier = loadedFutureSupplier;
         }
 
         @Override
@@ -78,11 +81,6 @@ public enum BuiltinItemPluginHooks implements LifecycleTask {
                 provider = current;
             }
             return current;
-        }
-
-        @Override
-        public CompletableFuture<Void> pluginDataLoaded() {
-            return loadedFutureSupplier.get();
         }
 
     }

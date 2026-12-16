@@ -44,13 +44,13 @@ public enum ItemPluginHookManager implements LifecycleTask {
                 }
                 List<ItemProvider> providers = new ArrayList<>();
                 for (String hookPluginName : PluginConfigs.ITEM_PLUGIN_HOOK_PRIORITY.value()) {
-                    ItemPluginHook itemPluginHooker = getItemPluginHook(hookPluginName);
-                    if (itemPluginHooker == null) {
+                    ItemPluginHook itemPluginHook = getItemPluginHook(hookPluginName);
+                    if (itemPluginHook == null) {
                         CrypticLib.warn("Unknown item plugin '" + hookPluginName + "'");
                         continue;
                     }
-                    if (itemPluginHooker.hook()) {
-                        providers.add(itemPluginHooker.itemProvider());
+                    if (itemPluginHook.hook()) {
+                        providers.add(itemPluginHook.itemProvider());
                         LangUtils.info(Languages.LOAD_HOOK_PLUGIN_SUCCESS, Map.of("<plugin>", hookPluginName));
                     }
                 }
@@ -64,8 +64,8 @@ public enum ItemPluginHookManager implements LifecycleTask {
 
     }
 
-    public void addItemPluginHook(ItemPluginHook hooker) {
-        itemPluginHookMap.put(hooker.pluginName(), hooker);
+    public void addItemPluginHook(ItemPluginHook hook) {
+        itemPluginHookMap.put(hook.pluginName(), hook);
     }
 
     public ItemPluginHook getItemPluginHook(String pluginName) {
@@ -78,12 +78,12 @@ public enum ItemPluginHookManager implements LifecycleTask {
     public ItemHookReadiness itemHookReadiness() {
         Map<String, CompletableFuture<Void>> futures = new LinkedHashMap<>();
         for (String hookPluginName : PluginConfigs.ITEM_PLUGIN_HOOK_PRIORITY.value()) {
-            ItemPluginHook itemPluginHooker = getItemPluginHook(hookPluginName);
-            if (itemPluginHooker == null || !itemPluginHooker.isPluginEnabled()) {
+            ItemPluginHook itemPluginHook = getItemPluginHook(hookPluginName);
+            if (itemPluginHook == null || !itemPluginHook.hook()) {
                 continue;
             }
             try {
-                CompletableFuture<Void> loadedFuture = itemPluginHooker.pluginDataLoaded();
+                CompletableFuture<Void> loadedFuture = itemPluginHook.pluginDataLoaded();
                 if (loadedFuture != null) {
                     futures.put(hookPluginName, loadedFuture);
                 }

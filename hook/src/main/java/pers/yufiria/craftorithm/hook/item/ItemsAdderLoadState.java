@@ -1,5 +1,6 @@
 package pers.yufiria.craftorithm.hook.item;
 
+import crypticlib.listener.EventListener;
 import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent;
 import dev.lone.itemsadder.api.ItemsAdder;
 import org.bukkit.Bukkit;
@@ -14,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
  * <p>
  * 监听 ItemsAdderLoadDataEvent（异步事件）标记就绪，供首次加载配方时等待
  */
+@EventListener
 public enum ItemsAdderLoadState implements Listener {
 
     INSTANCE;
