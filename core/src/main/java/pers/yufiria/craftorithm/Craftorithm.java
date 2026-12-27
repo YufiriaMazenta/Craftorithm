@@ -114,6 +114,7 @@ public final class Craftorithm extends BukkitPlugin implements LifecycleTask {
             //RELOAD异步批收尾: 等待配方完成、清理重载状态、消费重载队列, 统一由重载管理器负责
             case RELOAD -> ReloadManager.INSTANCE.onReloadFinish();
             case DISABLE -> {
+                ReloadManager.INSTANCE.onDisable();
                 if (bStats != null) {
                     bStats.close();
                     bStats = null;

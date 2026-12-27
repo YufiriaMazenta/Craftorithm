@@ -141,6 +141,12 @@ public class PluginConfigs {
         )
     );
 
+    public final static IntConfig ITEM_HOOK_READY_TIMEOUT_SECONDS = new IntConfig(
+        "item_hook_ready_timeout_seconds",
+        60,
+        "首次加载前等待物品插件数据就绪的超时时间（秒），超时后将告警并继续加载"
+    );
+
     public final static StringListConfig MAIN_COMMAND_ALIASES = new StringListConfig(
         "main_command_aliases",
         List.of("cra", "craft", "crafto"),
