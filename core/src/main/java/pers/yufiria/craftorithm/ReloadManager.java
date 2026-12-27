@@ -11,11 +11,13 @@ import org.jetbrains.annotations.Nullable;
 import pers.yufiria.craftorithm.api.event.CraftorithmReloadDoneEvent;
 import pers.yufiria.craftorithm.config.Languages;
 import pers.yufiria.craftorithm.config.PluginConfigs;
+import pers.yufiria.craftorithm.hook.item.ItemPluginHookManager;
 import pers.yufiria.craftorithm.recipe.RecipeManager;
 import pers.yufiria.craftorithm.util.LangUtils;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -23,7 +25,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import pers.yufiria.craftorithm.hook.item.ItemPluginHookManager;
 
 /**
  * 插件重载管理: 所有重载请求的统一入口, 负责重载队列、代际状态与重载收尾汇合
@@ -40,8 +41,8 @@ public enum ReloadManager {
     //代际锁与计数: 每轮重载递增, 供超时回调与收尾任务判定自己是否仍属当前轮
     private final Object reloadLock = new Object();
     private volatile long reloadGeneration;
-    //首次重载开始前的物品插件就绪等待状态, reloadPlugin与finishFirstReloadGate均在主线程执行
-    private boolean firstReloadStarted = false;
+    //首次重载开始前的物品插件就绪等待状态, reloadPlugin、drainOnMain与finishFirstReloadGate均在主线程执行
+    private boolean firstReloadStarted;
     private volatile @Nullable Object gateToken = null;
 
     /**
@@ -144,6 +145,16 @@ public enum ReloadManager {
             pendingReloads.addLast(reloader);
             return false;
         }
+        return requestReload(reloader);
+    }
+
+    /**
+     * 在无重载进行且无排队请求时发起重载: 首次重载需先等待物品插件数据就绪
+     *
+     * @param reloader 重载发起者
+     * @return true表示立即开始了重载, false表示首次加载正在等待物品插件就绪或重载启动失败
+     */
+    private boolean requestReload(CommandSender reloader) {
         if (!firstReloadStarted) {
             return beginFirstReload(reloader);
         }
@@ -152,21 +163,26 @@ public enum ReloadManager {
 
     private boolean beginFirstReload(CommandSender reloader) {
         ItemPluginHookManager.ItemHookReadiness readiness = ItemPluginHookManager.INSTANCE.itemHookReadiness();
-        if (readiness.unreadyPluginNames().isEmpty()) {
+        List<String> unreadyPluginNames = readiness.unreadyPluginNames();
+        if (unreadyPluginNames.isEmpty()) {
             boolean started = startReload(reloader);
             firstReloadStarted = started;
             return started;
         }
         firstReloadStarted = true;
-        reloading.set(true);
-        CrypticLib.info("Waiting for item plugins to finish loading: " + readiness.unreadyPluginNames());
+        //锁内置位重载状态并递增代际: 等待期间拦截后续重载请求, 同时让上一轮遗留的超时回调失效
+        synchronized (reloadLock) {
+            reloadGeneration++;
+            reloading.set(true);
+        }
+        CrypticLib.info("Waiting for item plugins to finish loading: " + unreadyPluginNames);
         Object token = new Object();
         gateToken = token;
         readiness.all()
             .orTimeout(PluginConfigs.ITEM_HOOK_READY_TIMEOUT_SECONDS.value(), TimeUnit.SECONDS)
             .whenComplete((ignored, throwable) ->
                 CrypticLibBukkit.scheduler().submit(
-                    () -> finishFirstReloadGate(token, reloader, readiness, throwable)
+                    () -> finishFirstReloadGate(token, reloader, unreadyPluginNames, throwable)
                 )
             );
         return false;
@@ -175,7 +191,7 @@ public enum ReloadManager {
     private void finishFirstReloadGate(
         Object token,
         CommandSender reloader,
-        ItemPluginHookManager.ItemHookReadiness readiness,
+        List<String> unreadyPluginNames,
         @Nullable Throwable throwable
     ) {
         if (gateToken != token) {
@@ -187,19 +203,21 @@ public enum ReloadManager {
                 ? throwable.getCause()
                 : throwable;
             if (cause instanceof TimeoutException) {
-                CrypticLib.error("Timed out waiting for item plugins to finish loading: " + readiness.unreadyPluginNames());
+                CrypticLib.error("Timed out waiting for item plugins to finish loading: " + unreadyPluginNames);
             } else {
                 CrypticLib.error("Unexpected error while waiting for item plugins to finish loading", cause);
             }
         }
-        if (!startReload(reloader)) {
-            firstReloadStarted = false;
-            synchronized (reloadLock) {
-                reloading.set(false);
-                reloadSenderUuid = null;
-            }
-            drainPendingReload();
+        if (startReload(reloader)) {
+            return;
         }
+        //重载未能开始: 复位状态后消费排队请求, 排队请求会重新走一次就绪等待
+        firstReloadStarted = false;
+        synchronized (reloadLock) {
+            reloading.set(false);
+            reloadSenderUuid = null;
+        }
+        drainPendingReload();
     }
 
     /**
@@ -212,10 +230,10 @@ public enum ReloadManager {
         synchronized (reloadLock) {
             reloading.set(false);
             reloadSenderUuid = null;
-        }
-        if (reloadTimeoutCallback != null) {
-            reloadTimeoutCallback.cancel();
-            reloadTimeoutCallback = null;
+            if (reloadTimeoutCallback != null) {
+                reloadTimeoutCallback.cancel();
+                reloadTimeoutCallback = null;
+            }
         }
     }
 
@@ -235,6 +253,7 @@ public enum ReloadManager {
 
     /**
      * 消费重载队列: 在主线程依次启动排队的重载, 直到无排队任务或某轮成功进入重载状态
+     * 排队的重载同样会经过首次就绪等待
      */
     private void drainPendingReload() {
         if (Bukkit.isPrimaryThread()) {
@@ -250,7 +269,7 @@ public enum ReloadManager {
             if (next == null) {
                 return;
             }
-            startReload(next);
+            requestReload(next);
         }
     }
 

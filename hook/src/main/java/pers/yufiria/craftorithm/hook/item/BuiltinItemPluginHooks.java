@@ -30,42 +30,57 @@ public enum BuiltinItemPluginHooks implements LifecycleTask {
         register("EcoItems", () -> EcoItemsItemProvider.INSTANCE);
         register("EmakiItem", () -> EmakiItemItemProvider.INSTANCE);
         register("ExecutableItems", () -> ExecutableItemsItemProvider.INSTANCE);
-        register(new LazyItemPluginHook("ItemsAdder",
-            () -> ItemsAdderItemProvider.INSTANCE
-        ) {
-            @Override
-            public CompletableFuture<Void> pluginDataInitialized() {
-                return ItemsAdderLoadState.INSTANCE.readyFuture();
-            }
-        });
+        register("ItemsAdder",
+            () -> ItemsAdderItemProvider.INSTANCE,
+            () -> ItemsAdderLoadState.INSTANCE.readyFuture()
+        );
         register("MMOItems", () -> MMOItemsItemProvider.INSTANCE);
         register("MythicMobs", () -> MythicMobsItemProvider.INSTANCE);
         register("NeigeItems", () -> NeigeItemsItemProvider.INSTANCE);
         register("Nexo", () -> NexoItemProvider.INSTANCE);
         register("Oraxen", () -> OraxenItemProvider.INSTANCE);
         register("SX-Item", () -> SXItemItemProvider.INSTANCE);
-        if (Bukkit.getPluginManager().getPlugin("ItemsAdder") != null) {
-            ItemsAdderLoadState.INSTANCE.register();
+        completeItemsAdderLoadStateIfLoaded();
+    }
+
+    /**
+     * ItemsAdder 的监听器已由 {@code @EventListener} 自动注册，这里只在插件已启用时补一次状态检查
+     */
+    private static void completeItemsAdderLoadStateIfLoaded() {
+        if (Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) {
+            ItemsAdderLoadState.INSTANCE.completeIfLoaded();
         }
     }
 
     private static void register(String pluginName, Supplier<ItemProvider> providerSupplier) {
-        ItemPluginHookManager.INSTANCE.addItemPluginHook(new LazyItemPluginHook(pluginName, providerSupplier));
+        register(pluginName, providerSupplier, () -> CompletableFuture.completedFuture(null));
     }
 
-    private static void register(ItemPluginHook itemPluginHook) {
-        ItemPluginHookManager.INSTANCE.addItemPluginHook(itemPluginHook);
+    private static void register(
+        String pluginName,
+        Supplier<ItemProvider> providerSupplier,
+        Supplier<CompletableFuture<Void>> readinessSupplier
+    ) {
+        ItemPluginHookManager.INSTANCE.addItemPluginHook(
+            new LazyItemPluginHook(pluginName, providerSupplier, readinessSupplier)
+        );
     }
 
-    private static class LazyItemPluginHook implements ItemPluginHook {
+    private static final class LazyItemPluginHook implements ItemPluginHook {
 
         private final String pluginName;
         private final Supplier<ItemProvider> providerSupplier;
+        private final Supplier<CompletableFuture<Void>> readinessSupplier;
         private volatile ItemProvider provider;
 
-        private LazyItemPluginHook(String pluginName, Supplier<ItemProvider> providerSupplier) {
+        private LazyItemPluginHook(
+            String pluginName,
+            Supplier<ItemProvider> providerSupplier,
+            Supplier<CompletableFuture<Void>> readinessSupplier
+        ) {
             this.pluginName = pluginName;
             this.providerSupplier = providerSupplier;
+            this.readinessSupplier = readinessSupplier;
         }
 
         @Override
@@ -81,6 +96,11 @@ public enum BuiltinItemPluginHooks implements LifecycleTask {
                 provider = current;
             }
             return current;
+        }
+
+        @Override
+        public CompletableFuture<Void> pluginDataInitialized() {
+            return readinessSupplier.get();
         }
 
     }
